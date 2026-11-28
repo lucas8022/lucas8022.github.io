@@ -18,6 +18,9 @@
     finger: 40000, A: 110, B: -25, C: 0,
     url: CFG.supabaseUrl || '', key: CFG.supabaseAnonKey || ''
   }, (() => { try { return JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}'); } catch (_) { return {}; } })());
+  // Campos da nuvem vazios no navegador não podem apagar o que vem do config.js
+  if (!settings.url && CFG.supabaseUrl) settings.url = CFG.supabaseUrl;
+  if (!settings.key && CFG.supabaseAnonKey) settings.key = CFG.supabaseAnonKey;
   const saveSettings = () => { try { localStorage.setItem(LS_SETTINGS, JSON.stringify(settings)); } catch (_) { /* ignora */ } };
   Cloud.configure(settings.url, settings.key);
 
