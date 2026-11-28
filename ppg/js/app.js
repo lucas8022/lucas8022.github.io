@@ -53,8 +53,8 @@
   const r1 = (v, d = 1) => (v === null || v === undefined || Number.isNaN(v) ? null : Math.round(v * 10 ** d) / 10 ** d);
   const nowPair = (d = new Date()) => ({ utc: d.toISOString(), local: S.toLocalIso(d) });
   const QUALITY = { bom: 'Bom', ruidoso: 'Ruidoso', fraco: 'Sinal fraco', saturado: 'Saturado', sem_dedo: 'Sem dedo', estabilizando: 'Estabilizando…', sem_sinal: 'Sem sinal' };
-  const STATE = { ready: 'Pronta (aguardando início)', recording: '● Gravando', paused: '❚❚ Pausada', finishing: 'Salvando…' };
-  const SYNC = { synced: 'Na nuvem', pending: 'Pendente', local_only: 'Só local', uploading: 'Enviando…', error: 'Erro' };
+  const STATE = { ready: 'Pronta para gravar', recording: 'Gravando', paused: 'Pausada', finishing: 'Salvando…' };
+  const SYNC = { synced: 'Na nuvem', pending: 'Pendente', local_only: 'Só neste navegador', uploading: 'Enviando…', error: 'Erro' };
   const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
   // ------------------------------------------------------------ abas
@@ -68,6 +68,67 @@
   document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => !t.disabled && showView(t.dataset.view)));
 
   // ------------------------------------------------------------ gráficos
+  const css = getComputedStyle(document.documentElement);
+  const tok = (n) => css.getPropertyValue(n).trim();
+  // Números dos eixos em Barlow Condensed (estreita, sem zero cortado); títulos em Atkinson
+  Chart.defaults.font.family = '"Barlow Condensed", "Arial Narrow", sans-serif';
+  Chart.defaults.font.size = 13;
+  const narrow = () => window.matchMedia('(max-width: 640px)').matches;
+  Chart.defaults.color = tok('--ink-2');
+
+  /** Papel de registro: linhas finas a cada 0,2 s e fortes a cada 1 s; na vertical, 5 divisões por marca do eixo. */
+  const paperPlugin = {
+    id: 'paper',
+    beforeDatasetsDraw(chart) {
+      const { ctx, chartArea: a, scales: { x, y } } = chart;
+      if (!a || !isFinite(x.min) || !isFinite(x.max)) return;
+      ctx.save();
+      ctx.beginPath(); ctx.rect(a.left, a.top, a.right - a.left, a.bottom - a.top); ctx.clip();
+      const line = (x1, y1, x2, y2) => { ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); };
+      const fine = tok('--grid-fine'), bold = tok('--grid-bold');
+      const pxPerSec = (a.right - a.left) / (x.max - x.min);
+      // verticais (tempo)
+      for (const [step, color, w] of [[0.2, fine, 1], [1, bold, 1]]) {
+        if (step === 0.2 && pxPerSec * 0.2 < 5) continue;   // janela longa: omite as finas
+        ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = w;
+        for (let t = Math.ceil(x.min / step) * step; t <= x.max; t += step) {
+          const px = Math.round(x.getPixelForValue(t)) + 0.5;
+          line(px, a.top, px, a.bottom);
+        }
+        ctx.stroke();
+      }
+      // horizontais (amplitude)
+      const ticks = y.ticks.map((t) => t.value);
+      if (ticks.length > 1) {
+        const d = ticks[1] - ticks[0];
+        ctx.beginPath(); ctx.strokeStyle = fine;
+        for (let v = ticks[0] - d; v <= ticks[ticks.length - 1] + d; v += d / 5) {
+          const py = Math.round(y.getPixelForValue(v)) + 0.5; line(a.left, py, a.right, py);
+        }
+        ctx.stroke();
+        ctx.beginPath(); ctx.strokeStyle = bold;
+        for (const v of ticks) { const py = Math.round(y.getPixelForValue(v)) + 0.5; line(a.left, py, a.right, py); }
+        ctx.stroke();
+      }
+      ctx.restore();
+    },
+    afterDatasetsDraw(chart) {
+      // nome do canal no canto (texto na cor da tinta; a amostra de cor identifica o canal)
+      const { ctx, chartArea: a } = chart;
+      const ds = chart.data.datasets[0];
+      ctx.save();
+      ctx.font = '700 12px "Atkinson Hyperlegible", sans-serif';
+      const label = ds.label, w = ctx.measureText(label).width;
+      ctx.fillStyle = 'rgba(255,251,250,.9)';
+      ctx.fillRect(a.left + 6, a.top + 6, w + 34, 22);
+      ctx.strokeStyle = ds.borderColor; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(a.left + 12, a.top + 17); ctx.lineTo(a.left + 28, a.top + 17); ctx.stroke();
+      ctx.fillStyle = tok('--ink'); ctx.textBaseline = 'middle';
+      ctx.fillText(label, a.left + 34, a.top + 17.5);
+      ctx.restore();
+    }
+  };
+
   const markerPlugin = {
     id: 'markers',
     afterDatasetsDraw(chart) {
@@ -75,40 +136,48 @@
       ctx.save();
       for (const m of st.markers) {
         if (m.x < x.min || m.x > x.max) continue;
-        const px = x.getPixelForValue(m.x);
-        ctx.strokeStyle = m.color || '#d69e2e'; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.moveTo(px, a.top); ctx.lineTo(px, a.bottom); ctx.stroke();
-        ctx.setLineDash([]); ctx.fillStyle = m.color || '#975a16'; ctx.font = '11px Segoe UI, sans-serif';
-        ctx.fillText(m.label.slice(0, 24), Math.min(px + 4, a.right - 80), a.top + 12);
+        const px = Math.round(x.getPixelForValue(m.x)) + 0.5;
+        ctx.strokeStyle = m.color || tok('--ink'); ctx.setLineDash([5, 4]); ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(px, a.top + 32); ctx.lineTo(px, a.bottom); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = '700 11px "Atkinson Hyperlegible", sans-serif';
+        const text = m.label.slice(0, 28), w = ctx.measureText(text).width;
+        const tx = Math.min(px + 5, a.right - w - 8);
+        ctx.fillStyle = 'rgba(255,251,250,.92)'; ctx.fillRect(tx - 3, a.top + 34, w + 6, 16);
+        ctx.fillStyle = tok('--ink'); ctx.textBaseline = 'middle'; ctx.fillText(text, tx, a.top + 42);
       }
       ctx.restore();
     }
   };
-  function makeChart(canvas, color, title) {
+
+  function makeChart(canvas, color, title, showTime) {
     return new Chart(canvas, {
       type: 'line',
-      data: { datasets: [{ label: title, data: [], borderColor: color, borderWidth: 1.6, pointRadius: 0, tension: 0 }] },
+      data: { datasets: [{ label: title, data: [], borderColor: color, borderWidth: 2, pointRadius: 0, tension: 0, borderJoinStyle: 'round' }] },
       options: {
         animation: false, parsing: false, normalized: true, responsive: true, maintainAspectRatio: false,
         events: [],
-        plugins: { legend: { display: true, labels: { boxWidth: 12, color: '#34414d' } }, tooltip: { enabled: false } },
+        layout: { padding: { right: 4 } },
+        plugins: { legend: { display: false }, tooltip: { enabled: false } },
         scales: {
-          x: { type: 'linear', title: { display: true, text: 'tempo (s)' }, ticks: { maxTicksLimit: 11 }, grid: { color: '#eef2f5' } },
-          y: { title: { display: true, text: 'counts ADC' }, grid: { color: '#eef2f5' }, ticks: { maxTicksLimit: 6 } }
+          x: { type: 'linear', grid: { display: false }, border: { display: false },
+            title: { display: showTime, text: 'Tempo (s)', padding: { top: 2 }, font: { family: '"Atkinson Hyperlegible", sans-serif', size: 11 } },
+            ticks: { stepSize: 1, maxTicksLimit: 21, callback: (v) => (Number.isInteger(v) ? v : ''), display: showTime } },
+          y: { grid: { display: false }, border: { display: false }, ticks: { maxTicksLimit: 5, padding: 6 },
+            title: { display: !narrow(), text: 'Contagens', font: { family: '"Atkinson Hyperlegible", sans-serif', size: 11 } } }
         }
       },
-      plugins: [markerPlugin]
+      plugins: [paperPlugin, markerPlugin]
     });
   }
-  const css = getComputedStyle(document.documentElement);
-  const chartIr = makeChart($('chartIr'), css.getPropertyValue('--ir').trim(), 'IR (infravermelho)');
-  const chartRed = makeChart($('chartRed'), css.getPropertyValue('--red').trim(), 'RED (vermelho)');
+  const chartIr = makeChart($('chartIr'), tok('--ir'), 'Infravermelho 880 nm', false);
+  const chartRed = makeChart($('chartRed'), tok('--red'), 'Vermelho 660 nm', true);
 
   function updatePlotLabel() {
     $('plotLabel').textContent = st.mode === 'raw'
-      ? 'Plotando: sinal BRUTO do ADC de 18 bits, exatamente como veio do ESP32 (inclui a componente DC). Sem filtro.'
-      : `Plotando: sinal FILTRADO no navegador — ${DSP.FILTER_DESCRIPTION}${st.invert ? '; eixo invertido (sístole para cima)' : ''}. Os arquivos sempre guardam o sinal bruto.`;
-    const y = st.mode === 'raw' ? 'counts ADC (bruto)' : 'counts ADC (AC filtrado)';
+      ? 'Mostrando o sinal bruto do ADC de 18 bits, exatamente como o ESP32 enviou, sem filtro.'
+      : `Mostrando o sinal filtrado no navegador: ${DSP.FILTER_DESCRIPTION.charAt(0).toLowerCase() + DSP.FILTER_DESCRIPTION.slice(1)}${st.invert ? ', com o eixo invertido para a sístole ficar para cima' : ''}. Os arquivos guardam sempre o sinal bruto.`;
+    const y = st.mode === 'raw' ? 'Contagens (bruto)' : 'Contagens (AC)';
     chartIr.options.scales.y.title.text = y; chartRed.options.scales.y.title.text = y;
   }
   function clearChart() { for (const k of Object.keys(buf)) buf[k] = []; st.markers = []; }
@@ -145,7 +214,7 @@
 
   function onLine(p, arrival) {
     if (p.kind === 'message') {
-      consoleLog('◆ ' + p.text);
+      consoleLog(p.text);
       const s = st.sess;
       if (s && (s.state === 'recording' || s.state === 'paused') && Date.now() - st.lastEspMsgEvent > 2000) {
         st.lastEspMsgEvent = Date.now();
@@ -193,13 +262,13 @@
   function onSrcStatus(status) {
     if (status === 'connected') {
       st.connected = true;
-      consoleLog(`— conectado (${st.src.info})`);
+      consoleLog(`Conectado (${st.src.info})`);
       if (st.sess && (st.sess.state === 'recording' || st.sess.state === 'paused')) addEvent('serial_reconectado', st.src.info);
     } else {
       const wasConnected = st.connected;
       st.connected = false;
       if (wasConnected) {
-        consoleLog(status === 'lost' ? '— dispositivo desconectado (cabo removido?)' : '— desconectado');
+        consoleLog(status === 'lost' ? 'O ESP32 sumiu da USB. O cabo foi desconectado?' : 'Desconectado');
         if (st.sess && (st.sess.state === 'recording' || st.sess.state === 'paused')) {
           addEvent('serial_desconectado', status);
           toast('ESP32 desconectado! A coleta continua aberta: reconecte o cabo e clique em Conectar.', true);
@@ -224,7 +293,7 @@
     const src = new ACQ.SerialSource({
       onText: (txt, t) => parser.feed(txt, t),
       onStatus: onSrcStatus,
-      onError: (e) => consoleLog('⚠ erro na serial: ' + e.message)
+      onError: (e) => consoleLog('Erro na porta serial: ' + e.message)
     });
     st.src = src; st.srcKind = 'serial';
     settings.baud = Number($('selBaud').value); saveSettings();
@@ -290,7 +359,8 @@
     const tag = label ? `${type}:${label}` : type;
     s.pendingMarker = s.pendingMarker ? s.pendingMarker + '|' + tag : tag;
     if (buf.x.length && ['start', 'marcador', 'pausa', 'retomada'].includes(type)) {
-      st.markers.push({ x: buf.x[buf.x.length - 1], label: label || type, color: type === 'start' ? '#1f8a4c' : type === 'marcador' ? '#975a16' : '#b7791f' });
+      const mlabel = type === 'start' ? 'Início' : type === 'pausa' ? 'Pausa' : type === 'retomada' ? 'Retomada' : label;
+      st.markers.push({ x: buf.x[buf.x.length - 1], label: mlabel, color: type === 'start' ? tok('--ok') : type === 'marcador' ? tok('--ink') : tok('--warn') });
     }
     return ev;
   }
@@ -366,7 +436,7 @@
     await flush();
     requestWakeLock();
     renderAll();
-    toast('Coleta iniciada — gravando.');
+    toast('Coleta iniciada. Gravando.');
   }
 
   function togglePause() {
@@ -395,7 +465,7 @@
           const path = await S.FolderSaver.save(st.dir, meta, wanted);
           return { mode: 'pasta', path, names: wanted.map((f) => f.name), at: new Date().toISOString() };
         }
-      } catch (e) { console.warn('Falha ao salvar na pasta', e); toast('Não consegui gravar na pasta escolhida — baixando os arquivos.', true); }
+      } catch (e) { console.warn('Falha ao salvar na pasta', e); toast('Não foi possível gravar na pasta escolhida. Os arquivos foram baixados para Downloads.', true); }
     }
     if (!auto || settings.autoDl) {
       for (const f of wanted) { S.downloadBlob(f.blob, f.name); await new Promise((r) => setTimeout(r, 400)); }
@@ -432,25 +502,25 @@
 
   function showResult(meta, rows) {
     const s = meta.session, sync = meta.sync || {}, files = meta.files || {};
-    const where = files.mode === 'pasta' ? `Salvos na pasta <b>${esc(files.path)}</b>`
-      : files.mode === 'downloads' ? 'Baixados para a pasta <b>Downloads</b>'
-        : files.mode === 'erro' ? 'Erro ao gerar: ' + esc(files.error) : 'Não baixados automaticamente (use os botões abaixo)';
+    const where = files.mode === 'pasta' ? `Salvos em <b>${esc(files.path)}</b>`
+      : files.mode === 'downloads' ? 'Baixados para a pasta Downloads'
+        : files.mode === 'erro' ? 'Não foi possível gerar: ' + esc(files.error) : 'Não foram baixados automaticamente. Use os botões abaixo';
+    const fmtN = (v, d = 1) => (v === null || v === undefined ? '—' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: d }));
+    const syncTxt = sync.last_error ? `${esc(sync.last_error)}. Será reenviada automaticamente.` : (sync.status === 'local_only' ? 'Nuvem não configurada ou sem login.' : '');
     $('resultBody').innerHTML = `
       <dl>
-        <dt>Indivíduo</dt><dd>${esc(meta.subject.display_name)} (${esc(meta.subject.subject_id)})</dd>
-        <dt>Sessão</dt><dd><code>${esc(s.session_id)}</code></dd>
-        <dt>Duração</dt><dd>${fmtTime(s.duration_s)} (${s.duration_s} s)</dd>
-        <dt>Amostras</dt><dd>${(s.n_samples || 0).toLocaleString('pt-BR')} @ ${s.fs_measured ?? '—'} Hz${s.invalid_lines ? ` · ${s.invalid_lines} linhas descartadas` : ''}</dd>
-        <dt>ESP32 (média)</dt><dd>${s.mean_bpm_esp ?? '—'} BPM · SpO2 ${s.mean_spo2_esp ?? '—'} %</dd>
-        <dt>Navegador (média)</dt><dd>${s.mean_bpm_web ?? '—'} BPM · SpO2 ${s.mean_spo2_web ?? '—'} %</dd>
-        <dt>Arquivos</dt><dd>${where}</dd>
-        <dt>Navegador</dt><dd>Cópia guardada neste navegador (aba Sessões)</dd>
-        <dt>Nuvem</dt><dd><span class="badge ${esc(sync.status)}">${esc(SYNC[sync.status] || sync.status)}</span> ${sync.last_error ? esc(sync.last_error) + ' — será reenviada automaticamente.' : (sync.status === 'local_only' ? 'Nuvem não configurada / sem login.' : '')}</dd>
+        <dt>Indivíduo</dt><dd>${esc(meta.subject.display_name)}${meta.subject.display_name !== meta.subject.subject_id ? ` (${esc(meta.subject.subject_id)})` : ''}</dd>
+        <dt>Duração</dt><dd>${fmtTime(s.duration_s)}</dd>
+        <dt>Amostras</dt><dd>${(s.n_samples || 0).toLocaleString('pt-BR')} a ${fmtN(s.fs_measured)} Hz${s.invalid_lines ? `, ${s.invalid_lines} linhas descartadas` : ''}</dd>
+        <dt>Média do ESP32</dt><dd>pulso ${fmtN(s.mean_bpm_esp)} bpm, SpO₂ ${fmtN(s.mean_spo2_esp)} %</dd>
+        <dt>Média do navegador</dt><dd>pulso ${fmtN(s.mean_bpm_web)} bpm, SpO₂ ${fmtN(s.mean_spo2_web)} %</dd>
+        <dt>Arquivos</dt><dd>${where}. Uma cópia também fica neste navegador, na aba Sessões.</dd>
+        <dt>Nuvem</dt><dd><span class="badge ${esc(sync.status)}">${esc(SYNC[sync.status] || sync.status)}</span> ${syncTxt}</dd>
       </dl>
       <div class="downloads">
-        <button class="btn primary" data-dl="xlsx">⬇ Excel (.xlsx)</button>
-        <button class="btn" data-dl="csv">⬇ CSV</button>
-        <button class="btn" data-dl="json">⬇ Metadados (.json)</button>
+        <button class="btn primary" data-dl="xlsx">Baixar Excel</button>
+        <button class="btn" data-dl="csv">Baixar CSV</button>
+        <button class="btn" data-dl="json">Baixar metadados</button>
       </div>`;
     $('resultBody').querySelectorAll('[data-dl]').forEach((b) => b.addEventListener('click', () => downloadOne(meta, rows, b.dataset.dl)));
     if (!$('dlgResult').open) $('dlgResult').showModal();
@@ -504,8 +574,8 @@
       if (st.sess && st.sess.id === m.session.session_id) continue;
       const div = document.createElement('div');
       div.className = 'banner warn recov';
-      div.innerHTML = `<span class="grow">⚠ Coleta interrompida encontrada: <b>${esc(m.subject.subject_id)}</b>, iniciada em ${esc((m.session.started_at_local || '').replace('T', ' ').slice(0, 19))} (${(m.session.n_samples || 0).toLocaleString('pt-BR')} amostras salvas).</span>
-        <button class="btn small primary">Recuperar e salvar arquivos</button><button class="btn small ghost">Descartar</button>`;
+      div.innerHTML = `<span class="grow"><strong>Uma coleta foi interrompida.</strong> ${esc(m.subject.subject_id)}, iniciada em ${esc(fmtWhen(m.session.started_at_local))}, com ${(m.session.n_samples || 0).toLocaleString('pt-BR')} amostras salvas.</span>
+        <button class="btn small primary">Recuperar e salvar arquivos</button><button class="btn small quiet">Descartar</button>`;
       const [bRec, bDel] = div.querySelectorAll('button');
       bRec.onclick = async () => {
         const rows = await DB.getRows(m.session.session_id);
@@ -543,39 +613,52 @@
   });
 
   // ------------------------------------------------------------ renderização
+  const nf = (v, d = 1) => Number(v).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const SEX = { feminino: 'feminino', masculino: 'masculino', intersexo: 'intersexo', nao_informado: 'sexo não informado' };
+  const ACT = { sedentario: 'sedentário', leve: 'atividade leve', moderada: 'atividade moderada', intensa: 'atividade intensa' };
+  const EVT = { start: 'Início', marcador: 'Marcação', pausa: 'Pausa', retomada: 'Retomada', fim: 'Fim', esp_mensagem: 'Mensagem do ESP32',
+    serial_desconectado: 'Cabo desconectado', serial_reconectado: 'Reconectado', recuperada: 'Recuperada' };
+
   function renderPills() {
-    const set = (el, cls, txt) => { el.className = 'pill ' + cls; el.textContent = txt; };
+    const set = (el, cls, txt) => { el.className = 'chip ' + cls; el.textContent = txt; };
     const stale = st.connected && performance.now() - st.lastSampleAt > 3000;
-    if (!st.connected) set($('pillSrc'), 'off', 'ESP32: desconectado');
-    else if (st.srcKind === 'sim') set($('pillSrc'), 'warn', 'SIMULADOR');
-    else set($('pillSrc'), stale ? 'warn' : 'on', stale ? 'ESP32: conectado, sem dados' : 'ESP32: recebendo');
-    set($('pillHz'), st.connected && rate.hz ? 'on' : 'neutral', st.connected && rate.hz ? `${rate.hz.toFixed(1)} Hz` : '— Hz');
-    set($('pillSave'), 'neutral', st.dir ? `Arquivos: pasta ${st.dir.name}` : 'Arquivos: Downloads');
-    if (!Cloud.configured()) set($('pillCloud'), 'neutral', 'Nuvem: desativada');
-    else if (!Cloud.loggedIn()) set($('pillCloud'), 'warn', 'Nuvem: faça login');
-    else set($('pillCloud'), Cloud.online === false ? 'off' : 'on', Cloud.online === false ? 'Nuvem: offline' : `Nuvem: ${Cloud.user() || 'conectado'}`);
-    $('btnConnect').textContent = st.srcKind === 'serial' ? '⏏ Desconectar ESP32' : '🔌 Conectar ESP32 (USB)';
+    if (!st.connected) set($('pillSrc'), 'off', 'ESP32 desconectado');
+    else if (st.srcKind === 'sim') set($('pillSrc'), 'warn', 'Simulador ligado');
+    else set($('pillSrc'), stale ? 'warn' : 'on', stale ? 'ESP32 conectado, sem dados' : 'Recebendo do ESP32');
+    set($('pillHz'), st.connected && rate.hz ? 'on' : 'neutral', st.connected && rate.hz ? `${nf(rate.hz)} Hz` : '— Hz');
+    set($('pillSave'), 'neutral', st.dir ? `Arquivos na pasta ${st.dir.name}` : 'Arquivos em Downloads');
+    if (!Cloud.configured()) set($('pillCloud'), 'neutral', 'Nuvem desativada');
+    else if (!Cloud.loggedIn()) set($('pillCloud'), 'warn', 'Nuvem: entre na conta');
+    else set($('pillCloud'), Cloud.online === false ? 'off' : 'on', Cloud.online === false ? 'Nuvem offline' : `Nuvem: ${Cloud.user() || 'conectado'}`);
+    $('btnConnect').textContent = st.srcKind === 'serial' ? 'Desconectar ESP32' : 'Conectar ESP32';
     $('btnConnect').classList.toggle('primary', !st.connected);
-    $('btnConnect').disabled = st.srcKind === 'sim';
+    $('btnConnect').disabled = st.srcKind === 'sim' || !ACQ.SerialSource.supported();
     $('btnSim').textContent = st.srcKind === 'sim' ? 'Parar simulador' : 'Iniciar simulador';
-    $('connInfo').textContent = st.connected ? `${st.portInfo}${st.format ? ' · formato: ' + st.format : ''}${stamper.source ? ' · tempo: ' + (stamper.source === 'esp_millis' ? 'millis() do ESP32' : 'estimado no PC') : ''}` : '';
+    const parts = [];
+    if (st.connected) {
+      parts.push(st.portInfo === 'simulador' ? 'Simulador' : st.portInfo);
+      if (st.format) parts.push(`formato ${st.format}`);
+      if (stamper.source) parts.push(stamper.source === 'esp_millis' ? 'tempo do millis() do ESP32' : 'tempo estimado pela chegada na USB');
+    }
+    $('connInfo').textContent = parts.join(', ');
     $('noSignal').classList.toggle('hidden', st.connected && buf.x.length > 0);
     if (st.connected) $('btnReconnect').hidden = true;
   }
 
   function renderSession() {
     const s = st.sess, sub = st.subject;
-    $('sbSubject').textContent = sub ? sub.display_name + (sub.display_name !== sub.subject_id ? ` (${sub.subject_id})` : '') : '—';
-    $('sbDetails').textContent = sub ? `${sub.age} anos · ${sub.sex} · Fitzpatrick ${sub.fitzpatrick} · ${sub.activity_level} ${sub.activity_freq_week}x/sem` : '';
-    $('sbSession').textContent = s ? s.id : '—';
+    $('sbSubject').textContent = sub ? (sub.display_name !== sub.subject_id ? `${sub.display_name} (${sub.subject_id})` : sub.subject_id) : 'Nenhum indivíduo';
+    $('sbDetails').textContent = sub ? `${sub.age} anos, ${SEX[sub.sex] || sub.sex}, fototipo ${sub.fitzpatrick}, ${ACT[sub.activity_level] || sub.activity_level} ${sub.activity_freq_week}×/semana` : '';
+    $('sbSession').textContent = s ? s.id.slice(0, 8) : '—';
+    $('sbSession').title = s ? s.id : '';
     const state = s ? s.state : null;
-    $('sbState').textContent = state ? STATE[state] : 'sem sessão';
+    $('sbState').textContent = state ? STATE[state] : 'Sem sessão';
     $('sbState').className = 'state ' + (state || '');
     const active = state === 'recording' || state === 'paused';
     $('btnStart').disabled = !(state === 'ready' && st.connected);
-    $('btnStart').title = st.connected ? '' : 'Conecte o ESP32 ou o simulador';
+    $('btnStart').title = st.connected ? '' : 'Conecte o ESP32 ou o simulador primeiro';
     $('btnPause').disabled = !active;
-    $('btnPause').textContent = state === 'paused' ? '▶ Retomar' : '❚❚ Pausar';
+    $('btnPause').textContent = state === 'paused' ? 'Retomar' : 'Pausar';
     $('btnPause').classList.toggle('active-pause', state === 'paused');
     $('btnMarker').disabled = !active;
     $('btnFinish').disabled = !active;
@@ -584,24 +667,25 @@
     $('mSamples').textContent = s ? s.rows.length.toLocaleString('pt-BR') : '0';
     const evs = s ? s.events : [];
     $('eventList').innerHTML = evs.length ? evs.slice().reverse().map((e) =>
-      `<li><b>${esc(e.timestamp_local.slice(11, 23))}</b> t=${((e.t_ms || 0) / 1000).toFixed(2)} s · amostra ${e.sample_idx} · <strong>${esc(e.type)}</strong> ${esc(e.label)}</li>`).join('')
-      : '<li class="muted">Nenhum evento ainda.</li>';
+      `<li><span class="ev-time">${esc(e.timestamp_local.slice(11, 19))}</span><span><strong>${esc(EVT[e.type] || e.type)}</strong>${e.label && e.label !== EVT[e.type] && !/^(Início|Fim) da coleta$|^Pausa$|^Retomada$/.test(e.label) ? ': ' + esc(e.label) : ''}<span class="ev-meta">${nf((e.t_ms || 0) / 1000, 2)} s, amostra ${e.sample_idx}</span></span></li>`).join('')
+      : '<li><span class="empty">Os eventos aparecem aqui quando a coleta começar.</span></li>';
   }
 
   function renderMetrics() {
     const m = analyzer.metrics, on = st.connected;
-    $('mSpo2').textContent = on && latest.spo2Esp ? latest.spo2Esp.toFixed(1) : '—';
+    $('mSpo2').textContent = on && latest.spo2Esp ? nf(latest.spo2Esp) : '—';
     $('mBpm').textContent = on && latest.bpmEsp ? Math.round(latest.bpmEsp) : '—';
-    $('mSpo2Web').textContent = 'navegador: ' + (m.spo2 !== null ? m.spo2.toFixed(1) + ' %' : '—');
-    $('mBpmWeb').textContent = 'navegador: ' + (m.bpm !== null ? Math.round(m.bpm) + ' BPM' : '—');
-    $('mPi').textContent = m.pi !== null && m.pi !== undefined ? m.pi.toFixed(2) : '—';
-    $('mHz').textContent = on && rate.hz ? rate.hz.toFixed(1) : '—';
+    $('mSpo2Web').textContent = 'Navegador: ' + (on && m.spo2 !== null ? nf(m.spo2) + ' %' : '—');
+    $('mBpmWeb').textContent = 'Navegador: ' + (on && m.bpm !== null ? Math.round(m.bpm) + ' bpm' : '—');
+    $('mPi').textContent = m.pi !== null && m.pi !== undefined ? nf(m.pi, 2) : '—';
+    $('mHz').textContent = on && rate.hz ? nf(rate.hz) : '—';
     $('mQuality').textContent = on ? (QUALITY[m.quality] || m.quality) : '—';
     $('mQuality').className = 'q ' + (on ? m.quality : '');
-    $('mSat').textContent = on ? `${Math.round((m.saturation || 0) * 100)}% / ${st.invalid}` : '—';
+    $('mSat').textContent = on ? `${Math.round((m.saturation || 0) * 100)} % e ${st.invalid.toLocaleString('pt-BR')} linhas` : '—';
     const con = $('espConsole');
     const atBottom = con.scrollTop + con.clientHeight >= con.scrollHeight - 20;
-    con.textContent = st.consoleLines.join('\n') + (st.rawLines.length ? '\n── últimas linhas ──\n' + st.rawLines.join('\n') : '');
+    con.textContent = (st.consoleLines.length ? st.consoleLines.join('\n') : 'Nenhuma mensagem de texto recebida.') +
+      (st.rawLines.length ? '\n\nÚltimas linhas de dados:\n' + st.rawLines.join('\n') : '');
     if (atBottom) con.scrollTop = con.scrollHeight;
   }
 
@@ -635,19 +719,28 @@
   async function loadSubjects() {
     const list = await DB.listSubjects();
     const sel = $('selExisting');
-    sel.innerHTML = '<option value="">— novo indivíduo —</option>' +
+    sel.innerHTML = '<option value="">Novo indivíduo</option>' +
       list.map((s) => `<option value="${esc(s.subject_id)}">${esc(s.subject_id)}${s.display_name !== s.subject_id ? ' — ' + esc(s.display_name) : ''}</option>`).join('');
     sel._list = list;
   }
   $('selExisting').addEventListener('change', (e) => {
     const s = (e.target._list || []).find((x) => x.subject_id === e.target.value);
+    clearInvalid();
     if (!s) { form.reset(); form.elements.display_name.disabled = false; return; }
     for (const el of form.elements) {
       if (!el.name || !(el.name in s)) continue;
       if (el.type === 'checkbox') el.checked = !!s[el.name];
+      else if (el.type === 'radio') el.checked = el.value === s[el.name];
       else el.value = s[el.name] === null ? '' : s[el.name];
     }
     form.elements.display_name.disabled = !!s.anonymous;
+  });
+  function clearInvalid() {
+    form.querySelectorAll('.invalid').forEach((el) => el.classList.remove('invalid'));
+  }
+  form.addEventListener('change', (e) => {
+    const g = e.target.closest('.group.invalid'); if (g) g.classList.remove('invalid');
+    if (e.target.classList.contains('invalid') && String(e.target.value).trim()) e.target.classList.remove('invalid');
   });
   $('fAnon').addEventListener('change', (e) => {
     form.elements.display_name.disabled = e.target.checked;
@@ -688,14 +781,22 @@
     e.preventDefault();
     $('formErrors').innerHTML = '';
     if (st.sess && st.sess.state !== 'ready') { $('formErrors').textContent = 'Há uma coleta em andamento. Finalize-a antes de iniciar outra.'; return; }
+    // Campos obrigatórios (inputs comuns e grupos de opções)
+    clearInvalid();
     let firstBad = null;
-    for (const el of form.elements) {
-      if (!el.name) continue;
-      const bad = el.required && !String(el.value).trim();
-      el.classList.toggle('invalid', bad);
-      if (bad && !firstBad) firstBad = el;
+    const required = [...new Set([...form.querySelectorAll('[required]')].map((el) => el.name))];
+    for (const name of required) {
+      const ctl = form.elements[name];
+      if (String(ctl.value || '').trim()) continue;
+      const group = form.querySelector(`[data-group="${name}"]`);
+      if (group) group.classList.add('invalid'); else ctl.classList.add('invalid');
+      if (!firstBad) firstBad = group ? group.querySelector('input') : ctl;
     }
-    if (firstBad) { $('formErrors').textContent = 'Preencha os campos obrigatórios destacados.'; firstBad.focus(); return; }
+    if (firstBad) {
+      $('formErrors').textContent = 'Faltam campos obrigatórios. Eles estão marcados em vermelho.';
+      firstBad.focus(); firstBad.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return;
+    }
     const f = form.elements;
     const { sub, errors } = validateSubject(f);
     if (errors.length) { $('formErrors').innerHTML = '<ul>' + errors.map((x) => `<li>${esc(x)}</li>`).join('') + '</ul>'; return; }
@@ -747,29 +848,39 @@
   $('chkInvert').addEventListener('change', (e) => { st.invert = e.target.checked; updatePlotLabel(); });
 
   // ------------------------------------------------------------ histórico
+  function fmtWhen(iso) {
+    if (!iso) return '—';
+    const d = String(iso);
+    return `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)} ${d.slice(11, 16)}`;
+  }
+  function fmtPair(bpm, spo2) {
+    const f = (v) => (v === null || v === undefined ? '—' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 1 }));
+    return `${f(bpm)} bpm, ${f(spo2)} %`;
+  }
+
   async function renderHistory() {
     const list = (await DB.listSessions()).filter((m) => m.status === 'finished');
     $('histBody').innerHTML = list.length ? list.map((m) => {
       const s = m.session, sync = (m.sync && m.sync.status) || 'local_only';
       return `<tr data-id="${esc(s.session_id)}">
-        <td>${esc((s.started_at_local || '').replace('T', ' ').slice(0, 19))}</td>
-        <td>${esc(m.subject.subject_id)}${m.subject.display_name && m.subject.display_name !== m.subject.subject_id ? ' — ' + esc(m.subject.display_name) : ''}${s.source === 'simulador' ? ' <span class="badge local_only">sim</span>' : ''}</td>
+        <td>${esc(fmtWhen(s.started_at_local))}</td>
+        <td><strong>${esc(m.subject.subject_id)}</strong>${m.subject.display_name && m.subject.display_name !== m.subject.subject_id ? ' ' + esc(m.subject.display_name) : ''}${s.source === 'simulador' ? '<span class="tag">simulado</span>' : ''}</td>
         <td>${fmtTime(s.duration_s)}</td>
-        <td>${(s.n_samples || 0).toLocaleString('pt-BR')}</td>
-        <td>${s.mean_bpm_esp ?? '—'} / ${s.mean_spo2_esp ?? '—'}</td>
+        <td class="num">${(s.n_samples || 0).toLocaleString('pt-BR')}</td>
+        <td class="num">${fmtPair(s.mean_bpm_esp, s.mean_spo2_esp)}</td>
         <td><span class="badge ${esc(sync)}" title="${esc((m.sync && m.sync.last_error) || '')}">${esc(SYNC[sync] || sync)}</span></td>
         <td><span class="act">
-          <button class="btn" data-a="xlsx">XLSX</button><button class="btn" data-a="csv">CSV</button><button class="btn" data-a="json">JSON</button>
+          <button class="btn" data-a="xlsx">Excel</button><button class="btn" data-a="csv">CSV</button><button class="btn" data-a="json">JSON</button>
           ${sync !== 'synced' ? '<button class="btn" data-a="sync">Enviar</button>' : ''}
-          <button class="btn ghost" data-a="del" title="Apagar do navegador">🗑</button></span></td></tr>`;
-    }).join('') : '<tr><td colspan="7" class="muted">Nenhuma sessão salva neste navegador.</td></tr>';
+          <button class="btn quiet" data-a="del">Apagar</button></span></td></tr>`;
+    }).join('') : '<tr><td colspan="7" class="empty">Nenhuma coleta salva neste navegador. Faça o cadastro e grave a primeira.</td></tr>';
     $('histBody').querySelectorAll('button[data-a]').forEach((b) => b.addEventListener('click', async () => {
       const id = b.closest('tr').dataset.id;
       const meta = await DB.getSession(id);
       const a = b.dataset.a;
       if (a === 'del') {
-        const warn = meta.sync && meta.sync.status === 'synced' ? '' : '\n\nATENÇÃO: esta sessão NÃO está na nuvem. Garanta que você tem os arquivos baixados.';
-        if (!confirm(`Apagar a sessão ${meta.subject.subject_id} deste navegador?${warn}`)) return;
+        const warn = meta.sync && meta.sync.status === 'synced' ? '' : '\n\nEsta coleta não está na nuvem. Confira se os arquivos já foram baixados antes de apagar.';
+        if (!confirm(`Apagar a coleta de ${meta.subject.subject_id} deste navegador?${warn}`)) return;
         await DB.deleteSession(id); renderHistory(); return;
       }
       if (a === 'sync') {
@@ -792,10 +903,10 @@
       const list = await Cloud.listSessions();
       $('cloudListInfo').textContent = `${list.length} sessão(ões) na nuvem.`;
       $('cloudBody').innerHTML = list.map((s) => `<tr data-id="${esc(s.session_id)}">
-        <td>${esc((s.started_at_local || '').replace('T', ' ').slice(0, 19))}</td><td>${esc(s.subject_id)}</td>
-        <td>${fmtTime(s.duration_s)}</td><td>${(s.n_samples || 0).toLocaleString('pt-BR')}</td>
-        <td>${s.mean_bpm_esp ?? '—'} / ${s.mean_spo2_esp ?? '—'}</td><td>${esc(s.source || '')}${s.sync_status !== 'synced' ? ' <span class="badge pending">incompleta</span>' : ''}</td>
-        <td><span class="act"><button class="btn" data-a="xlsx">XLSX</button><button class="btn" data-a="csv">CSV</button><button class="btn" data-a="json">JSON</button></span></td></tr>`).join('');
+        <td>${esc(fmtWhen(s.started_at_local))}</td><td><strong>${esc(s.subject_id)}</strong></td>
+        <td>${fmtTime(s.duration_s)}</td><td class="num">${(s.n_samples || 0).toLocaleString('pt-BR')}</td>
+        <td class="num">${fmtPair(s.mean_bpm_esp, s.mean_spo2_esp)}</td><td>${s.source === 'simulador' ? 'Simulador' : 'ESP32'}${s.sync_status !== 'synced' ? '<span class="tag">incompleta</span>' : ''}</td>
+        <td><span class="act"><button class="btn" data-a="xlsx">Excel</button><button class="btn" data-a="csv">CSV</button><button class="btn" data-a="json">JSON</button></span></td></tr>`).join('');
       $('cloudBody').querySelectorAll('button[data-a]').forEach((b) => b.addEventListener('click', async () => {
         const id = b.closest('tr').dataset.id;
         b.disabled = true; const old = b.textContent;
@@ -818,13 +929,13 @@
     $('dirInfo').innerHTML = st.dir ? `Arquivos salvos automaticamente em <b>${esc(st.dir.name)}</b>.` : 'Nenhuma pasta escolhida: os arquivos vão para <b>Downloads</b>.';
     $('btnChooseDir').disabled = !S.FolderSaver.supported();
     if (!S.FolderSaver.supported()) $('dirInfo').innerHTML = 'Este navegador não permite escolher pasta: os arquivos vão para <b>Downloads</b>.';
-    const ok = (b) => (b ? '✅' : '❌');
+    const ok = (b) => (b ? '<span class="ok">Sim</span>' : '<span class="no">Não</span>');
     $('compatList').innerHTML = [
-      `${ok(ACQ.SerialSource.supported())} Porta serial (Web Serial) ${ACQ.SerialSource.supported() ? '' : '— ' + esc(serialUnsupportedMsg())}`,
-      `${ok(S.FolderSaver.supported())} Salvar direto numa pasta escolhida`,
-      `${ok('indexedDB' in window)} Armazenamento interno (IndexedDB)`,
-      `${ok('wakeLock' in navigator)} Manter a tela ligada durante a coleta`,
-      `${ok(window.isSecureContext)} Contexto seguro (HTTPS)`
+      `${ok(ACQ.SerialSource.supported())}<span>Ler o ESP32 pela USB${ACQ.SerialSource.supported() ? '' : '. ' + esc(serialUnsupportedMsg())}</span>`,
+      `${ok(S.FolderSaver.supported())}<span>Salvar direto numa pasta escolhida</span>`,
+      `${ok('indexedDB' in window)}<span>Guardar coletas no navegador</span>`,
+      `${ok('wakeLock' in navigator)}<span>Manter a tela ligada durante a coleta</span>`,
+      `${ok(window.isSecureContext)}<span>Conexão segura (HTTPS)</span>`
     ].map((x) => `<li>${x}</li>`).join('');
   }
   ['optAutoDl', 'optCsv', 'optXlsx', 'optJson'].forEach((id) => $(id).addEventListener('change', () => {
@@ -852,8 +963,8 @@
   $('btnLogout').addEventListener('click', () => { Cloud.logout(); renderConfig(); renderPills(); });
   $('btnTestCloud').addEventListener('click', async () => {
     $('cloudPing').textContent = 'testando…';
-    try { await Cloud.ping(); $('cloudPing').textContent = '✅ conexão e permissões OK.'; }
-    catch (e) { $('cloudPing').textContent = '❌ ' + e.message; }
+    try { await Cloud.ping(); $('cloudPing').textContent = 'Conexão e permissões funcionando.'; }
+    catch (e) { $('cloudPing').textContent = 'Falhou: ' + e.message; }
     renderPills();
   });
   $('btnSaveProc').addEventListener('click', () => {
@@ -870,7 +981,7 @@
     if (!ACQ.SerialSource.supported()) {
       const b = document.createElement('div');
       b.className = 'banner info';
-      b.innerHTML = `<span class="grow">ℹ ${esc(serialUnsupportedMsg())}</span>`;
+      b.innerHTML = `<span class="grow">${esc(serialUnsupportedMsg())}</span>`;
       $('bannerArea').appendChild(b);
       $('btnConnect').disabled = true;
     } else {

@@ -3,360 +3,390 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#0f1c24" />
+  <meta name="theme-color" content="#ffffff" />
   <title>PPG Monitor — MAX30102</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='8' fill='%230f1c24'/%3E%3Cpolyline points='4,22 12,22 15,11 20,31 24,16 27,22 36,22' fill='none' stroke='%234fd1c5' stroke-width='3.5' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='9' fill='%23FFF6F4'/%3E%3Cpolyline points='4,24 12,24 15,12 20,32 24,17 27,24 36,24' fill='none' stroke='%23D7263D' stroke-width='3.5' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="preload" href="fonts/atkinson-hyperlegible-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="fonts/barlow-condensed-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="logo" aria-hidden="true">
-        <svg viewBox="0 0 40 20" width="34" height="17"><polyline points="0,12 8,12 11,4 15,18 19,8 22,12 40,12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg>
-      </span>
-      <div>
-        <h1>PPG Monitor</h1>
-        <small>MAX30102 · ESP32 via USB-serial</small>
-      </div>
-    </div>
-    <div class="pills">
-      <span id="pillSrc" class="pill off">ESP32: desconectado</span>
-      <span id="pillHz" class="pill neutral">— Hz</span>
-      <span id="pillSave" class="pill neutral">Arquivos: Downloads</span>
-      <span id="pillCloud" class="pill neutral">Nuvem: desativada</span>
+  <header class="appbar">
+    <a class="brand" href="./" aria-label="PPG Monitor — início">
+      <svg class="brand-mark" viewBox="0 0 48 24" aria-hidden="true"><polyline points="1,15 12,15 16,4 22,21 27,9 30,15 47,15" /></svg>
+      <span class="brand-name">PPG Monitor</span>
+      <span class="brand-sub">MAX30102 + ESP32</span>
+    </a>
+    <div class="status" role="status" aria-live="polite">
+      <span id="pillSrc" class="chip off">ESP32 desconectado</span>
+      <span id="pillHz" class="chip neutral">— Hz</span>
+      <span id="pillSave" class="chip neutral">Arquivos em Downloads</span>
+      <span id="pillCloud" class="chip neutral">Nuvem desativada</span>
     </div>
   </header>
 
-  <nav class="tabs" role="tablist">
-    <button class="tab active" data-view="viewCadastro">1 · Cadastro</button>
-    <button class="tab" data-view="viewColeta" id="tabColeta" disabled title="Faça o cadastro primeiro">2 · Coleta</button>
-    <button class="tab" data-view="viewHistorico">3 · Sessões</button>
-    <button class="tab" data-view="viewConfig">⚙ Configurações</button>
+  <nav class="tabs" role="tablist" aria-label="Seções">
+    <button class="tab active" data-view="viewCadastro" role="tab"><span class="step">1</span>Cadastro</button>
+    <button class="tab" data-view="viewColeta" role="tab" id="tabColeta" disabled title="Faça o cadastro primeiro"><span class="step">2</span>Coleta</button>
+    <span class="tabs-gap" aria-hidden="true"></span>
+    <button class="tab" data-view="viewHistorico" role="tab">Sessões</button>
+    <button class="tab" data-view="viewConfig" role="tab">Configurações</button>
   </nav>
 
   <div id="bannerArea"></div>
 
   <main>
-    <!-- ============================ CADASTRO ============================ -->
-    <section id="viewCadastro" class="view active">
-      <form id="formSubject" class="card form" novalidate>
-        <div class="card-head">
-          <h2>Cadastro do indivíduo</h2>
-          <p class="muted">Obrigatório antes de liberar a coleta. Campos com * são obrigatórios.</p>
-          <label class="inline">Carregar cadastrado:
-            <select id="selExisting"><option value="">— novo indivíduo —</option></select>
+    <!-- ======================================================= CADASTRO -->
+    <section id="viewCadastro" class="view active" aria-labelledby="hCad">
+      <form id="formSubject" class="form" novalidate>
+        <div class="page-head">
+          <div>
+            <h1 id="hCad">Quem vai ser medido?</h1>
+            <p class="lede">O cadastro é obrigatório antes de cada coleta. Campos marcados com * precisam ser preenchidos.</p>
+          </div>
+          <label class="load-existing">Usar um cadastro existente
+            <select id="selExisting"><option value="">Novo indivíduo</option></select>
           </label>
         </div>
 
-        <fieldset>
-          <legend>Identificação</legend>
-          <div class="grid g3">
-            <label>ID do indivíduo
-              <input name="subject_id" placeholder="ex.: VOL-001 (vazio = gerado automaticamente)" maxlength="60" autocapitalize="characters" />
+        <section class="fsec">
+          <div class="fsec-head"><h2>Identificação</h2><p>Para pesquisa, prefira um código anônimo. Se deixar em branco, um código é gerado.</p></div>
+          <div class="fsec-body grid g2">
+            <label class="field">Código do indivíduo
+              <input name="subject_id" placeholder="VOL-001" maxlength="60" autocapitalize="characters" spellcheck="false" />
             </label>
-            <label>Nome / identificador
-              <input name="display_name" placeholder="nome ou apenas o código" maxlength="120" />
+            <label class="field">Nome
+              <input name="display_name" placeholder="Opcional" maxlength="120" autocomplete="off" />
             </label>
-            <label class="check"><input type="checkbox" name="anonymous" id="fAnon" /> Identificação anônima (não armazenar nome)</label>
+            <label class="switch span2"><input type="checkbox" name="anonymous" id="fAnon" /><span class="track" aria-hidden="true"></span>Identificação anônima: não guardar o nome</label>
           </div>
-        </fieldset>
+        </section>
 
-        <fieldset>
-          <legend>Dados demográficos</legend>
-          <div class="grid g4">
-            <label>Idade (anos) *<input name="age" type="number" inputmode="numeric" min="0" max="130" required /></label>
-            <label>Sexo biológico *
-              <select name="sex" required>
-                <option value="">Selecione…</option>
-                <option value="feminino">Feminino</option>
-                <option value="masculino">Masculino</option>
-                <option value="intersexo">Intersexo</option>
-                <option value="nao_informado">Prefere não informar</option>
-              </select>
-            </label>
-            <label>Fototipo (Fitzpatrick) *
-              <select name="fitzpatrick" required>
-                <option value="">Selecione…</option>
-                <option value="I">I — muito clara, sempre queima, nunca bronzeia</option>
-                <option value="II">II — clara, queima fácil, bronzeia pouco</option>
-                <option value="III">III — morena clara, queima moderado, bronzeia</option>
-                <option value="IV">IV — morena moderada, queima pouco, bronzeia fácil</option>
-                <option value="V">V — morena escura, raramente queima</option>
-                <option value="VI">VI — negra, nunca queima</option>
-              </select>
-            </label>
-            <label>Cor/raça autodeclarada (IBGE)
-              <select name="skin_color">
-                <option value="">Não informado</option>
-                <option value="branca">Branca</option>
-                <option value="preta">Preta</option>
-                <option value="parda">Parda</option>
-                <option value="amarela">Amarela</option>
-                <option value="indigena">Indígena</option>
-              </select>
-            </label>
+        <section class="fsec">
+          <div class="fsec-head"><h2>Dados demográficos</h2><p>Pigmentação da pele e sexo influenciam a absorção da luz pelo sensor.</p></div>
+          <div class="fsec-body">
+            <div class="grid g2">
+              <label class="field">Idade *<span class="with-unit"><input name="age" type="number" inputmode="numeric" min="0" max="130" required /><span>anos</span></span></label>
+              <label class="field">Cor ou raça autodeclarada (IBGE)
+                <select name="skin_color">
+                  <option value="">Não informado</option>
+                  <option value="branca">Branca</option>
+                  <option value="preta">Preta</option>
+                  <option value="parda">Parda</option>
+                  <option value="amarela">Amarela</option>
+                  <option value="indigena">Indígena</option>
+                </select>
+              </label>
+            </div>
+            <fieldset class="group" data-group="sex">
+              <legend>Sexo biológico *</legend>
+              <div class="seg-radio">
+                <label><input type="radio" name="sex" value="feminino" required /><span>Feminino</span></label>
+                <label><input type="radio" name="sex" value="masculino" /><span>Masculino</span></label>
+                <label><input type="radio" name="sex" value="intersexo" /><span>Intersexo</span></label>
+                <label><input type="radio" name="sex" value="nao_informado" /><span>Prefere não informar</span></label>
+              </div>
+            </fieldset>
+            <fieldset class="group" data-group="fitzpatrick">
+              <legend>Fototipo de Fitzpatrick *</legend>
+              <div class="photo-types">
+                <label><input type="radio" name="fitzpatrick" value="I" required /><span class="sw" style="--c:#F3DFD2"></span><b>I</b><small>Sempre queima, nunca bronzeia</small></label>
+                <label><input type="radio" name="fitzpatrick" value="II" /><span class="sw" style="--c:#E8C6A7"></span><b>II</b><small>Queima fácil, bronzeia pouco</small></label>
+                <label><input type="radio" name="fitzpatrick" value="III" /><span class="sw" style="--c:#D2A27A"></span><b>III</b><small>Queima moderado, bronzeia</small></label>
+                <label><input type="radio" name="fitzpatrick" value="IV" /><span class="sw" style="--c:#A9764F"></span><b>IV</b><small>Queima pouco, bronzeia fácil</small></label>
+                <label><input type="radio" name="fitzpatrick" value="V" /><span class="sw" style="--c:#7B4E2F"></span><b>V</b><small>Raramente queima</small></label>
+                <label><input type="radio" name="fitzpatrick" value="VI" /><span class="sw" style="--c:#4A2F1D"></span><b>VI</b><small>Nunca queima</small></label>
+              </div>
+            </fieldset>
           </div>
-          <div class="swatches" aria-hidden="true">
-            <span style="background:#f6e3d4">I</span><span style="background:#e9c9a8">II</span><span style="background:#d3a27a">III</span>
-            <span style="background:#a8754f">IV</span><span style="background:#7a4e2f">V</span><span style="background:#4a2f1d">VI</span>
-          </div>
-        </fieldset>
+        </section>
 
-        <fieldset>
-          <legend>Atividade física</legend>
-          <div class="grid g3">
-            <label>Nível *
-              <select name="activity_level" required>
-                <option value="">Selecione…</option>
-                <option value="sedentario">Sedentário</option>
-                <option value="leve">Leve</option>
-                <option value="moderada">Moderada</option>
-                <option value="intensa">Intensa</option>
-              </select>
-            </label>
-            <label>Frequência semanal (dias, 0–7) *<input name="activity_freq_week" type="number" inputmode="numeric" min="0" max="7" required /></label>
+        <section class="fsec">
+          <div class="fsec-head"><h2>Atividade física</h2><p>Nível habitual e quantos dias por semana pratica.</p></div>
+          <div class="fsec-body">
+            <fieldset class="group" data-group="activity_level">
+              <legend>Nível *</legend>
+              <div class="seg-radio">
+                <label><input type="radio" name="activity_level" value="sedentario" required /><span>Sedentário</span></label>
+                <label><input type="radio" name="activity_level" value="leve" /><span>Leve</span></label>
+                <label><input type="radio" name="activity_level" value="moderada" /><span>Moderada</span></label>
+                <label><input type="radio" name="activity_level" value="intensa" /><span>Intensa</span></label>
+              </div>
+            </fieldset>
+            <label class="field narrow">Frequência *<span class="with-unit"><input name="activity_freq_week" type="number" inputmode="numeric" min="0" max="7" required /><span>dias por semana</span></span></label>
           </div>
-        </fieldset>
+        </section>
 
-        <fieldset>
-          <legend>Fatores clínicos / interferentes</legend>
-          <div class="grid g4">
-            <label class="check"><input type="checkbox" name="nail_polish" /> Esmalte / unha artificial</label>
-            <label>Temperatura periférica *
-              <select name="peripheral_temp" required>
-                <option value="">Selecione…</option>
-                <option value="fria">Fria</option>
-                <option value="normal">Normal</option>
-                <option value="quente">Quente</option>
-                <option value="nao_avaliada">Não avaliada</option>
-              </select>
-            </label>
-            <label>Tabagismo *
-              <select name="smoking" required>
-                <option value="">Selecione…</option>
-                <option value="nunca">Nunca fumou</option>
-                <option value="ex">Ex-fumante</option>
-                <option value="atual">Fumante atual</option>
-                <option value="nao_informado">Não informado</option>
-              </select>
-            </label>
-            <label>Condições respiratórias<input name="respiratory_conditions" placeholder="ex.: asma, DPOC, nenhuma" /></label>
+        <section class="fsec">
+          <div class="fsec-head"><h2>Fatores que afetam a leitura</h2><p>Condições que alteram a perfusão periférica ou bloqueiam a luz do sensor.</p></div>
+          <div class="fsec-body">
+            <fieldset class="group" data-group="peripheral_temp">
+              <legend>Temperatura periférica *</legend>
+              <div class="seg-radio">
+                <label><input type="radio" name="peripheral_temp" value="fria" required /><span>Fria</span></label>
+                <label><input type="radio" name="peripheral_temp" value="normal" /><span>Normal</span></label>
+                <label><input type="radio" name="peripheral_temp" value="quente" /><span>Quente</span></label>
+                <label><input type="radio" name="peripheral_temp" value="nao_avaliada" /><span>Não avaliada</span></label>
+              </div>
+            </fieldset>
+            <fieldset class="group" data-group="smoking">
+              <legend>Tabagismo *</legend>
+              <div class="seg-radio">
+                <label><input type="radio" name="smoking" value="nunca" required /><span>Nunca fumou</span></label>
+                <label><input type="radio" name="smoking" value="ex" /><span>Ex-fumante</span></label>
+                <label><input type="radio" name="smoking" value="atual" /><span>Fumante</span></label>
+                <label><input type="radio" name="smoking" value="nao_informado" /><span>Não informado</span></label>
+              </div>
+            </fieldset>
+            <label class="switch"><input type="checkbox" name="nail_polish" /><span class="track" aria-hidden="true"></span>Usa esmalte ou unha artificial</label>
+            <div class="grid g2">
+              <label class="field">Condições respiratórias<input name="respiratory_conditions" placeholder="Asma, DPOC, nenhuma…" /></label>
+              <label class="field">Outras condições e medicamentos<input name="other_conditions" placeholder="Anemia, Raynaud, betabloqueador…" /></label>
+            </div>
+            <label class="field">Observações clínicas<textarea name="clinical_notes" rows="2" placeholder="Mãos frias, cafeína há 1 h, 5 min de repouso…"></textarea></label>
           </div>
-          <div class="grid g2">
-            <label>Outras condições / medicamentos<input name="other_conditions" placeholder="ex.: anemia, Raynaud, betabloqueador" /></label>
-            <label>Observações clínicas<textarea name="clinical_notes" rows="2" placeholder="ex.: mãos frias, cafeína há 1 h, repouso de 5 min"></textarea></label>
-          </div>
-        </fieldset>
+        </section>
 
-        <fieldset>
-          <legend>Dados desta sessão</legend>
-          <div class="grid g3">
-            <label>Local de medida
+        <section class="fsec">
+          <div class="fsec-head"><h2>Esta coleta</h2><p>Valem só para a sessão que vai começar.</p></div>
+          <div class="fsec-body grid g3">
+            <label class="field">Local de medida
               <select name="finger_site">
                 <option>Indicador direito</option><option>Indicador esquerdo</option>
                 <option>Médio direito</option><option>Médio esquerdo</option>
                 <option>Polegar</option><option>Lóbulo da orelha</option><option>Outro</option>
               </select>
             </label>
-            <label>Operador<input name="operator" placeholder="quem conduz a coleta" /></label>
-            <label>Observações da sessão<input name="session_notes" placeholder="ex.: repouso sentado, protocolo A" /></label>
+            <label class="field">Operador<input name="operator" placeholder="Quem conduz a coleta" /></label>
+            <label class="field">Observações<input name="session_notes" placeholder="Repouso sentado, protocolo A…" /></label>
           </div>
-        </fieldset>
+        </section>
 
         <div id="formErrors" class="errors" role="alert"></div>
-        <div class="actions">
-          <button type="submit" class="btn primary">Salvar cadastro e liberar coleta →</button>
+        <div class="form-actions">
+          <button type="submit" class="btn primary lg">Salvar e ir para a coleta</button>
         </div>
       </form>
     </section>
 
-    <!-- ============================ COLETA ============================ -->
-    <section id="viewColeta" class="view">
-      <div class="card connbar">
-        <div class="conn-main">
-          <button id="btnConnect" class="btn primary">🔌 Conectar ESP32 (USB)</button>
-          <button id="btnReconnect" class="btn" hidden>↻ Reconectar porta anterior</button>
-          <label class="inline-l">Baud
-            <select id="selBaud"><option>9600</option><option>57600</option><option selected>115200</option><option>230400</option><option>460800</option><option>921600</option></select>
-          </label>
-          <span id="connInfo" class="muted"></span>
+    <!-- ======================================================= COLETA -->
+    <section id="viewColeta" class="view" aria-label="Coleta">
+      <div class="strip">
+        <div class="who">
+          <strong id="sbSubject">—</strong>
+          <span id="sbDetails" class="who-details"></span>
+          <span class="who-session">Sessão <code id="sbSession">—</code></span>
         </div>
-        <details class="simbox">
-          <summary>Simulador (testar sem o sensor)</summary>
+        <div class="rec">
+          <span id="sbState" class="state">Sem sessão</span>
+          <span id="mTime" class="timer" aria-label="Tempo de coleta">00:00</span>
+        </div>
+      </div>
+
+      <div class="controls" role="toolbar" aria-label="Controles da coleta">
+        <button id="btnStart" class="btn rec-btn"><span class="dot" aria-hidden="true"></span>Iniciar coleta</button>
+        <button id="btnPause" class="btn" disabled>Pausar</button>
+        <button id="btnFinish" class="btn primary" disabled>Finalizar coleta</button>
+        <button id="btnCancel" class="btn quiet">Voltar ao cadastro</button>
+      </div>
+
+      <div class="monitor">
+        <div class="trace">
+          <div class="trace-bar">
+            <div class="conn">
+              <button id="btnConnect" class="btn primary">Conectar ESP32</button>
+              <button id="btnReconnect" class="btn" hidden>Reconectar porta anterior</button>
+              <label class="mini">Velocidade
+                <select id="selBaud"><option>9600</option><option>57600</option><option selected>115200</option><option>230400</option><option>460800</option><option>921600</option></select>
+              </label>
+            </div>
+            <div class="view-opts">
+              <div class="seg" role="group" aria-label="Sinal exibido">
+                <button id="modeRaw" class="seg-btn">Bruto</button>
+                <button id="modeFilt" class="seg-btn active">Filtrado</button>
+              </div>
+              <label class="mini">Janela
+                <select id="winSel"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="20">20 s</option></select>
+              </label>
+              <label class="mini check"><input type="checkbox" id="chkInvert" checked /> Sístole para cima</label>
+            </div>
+          </div>
+          <p id="connInfo" class="conn-info"></p>
+
+          <div class="paper">
+            <div class="chartwrap"><canvas id="chartIr" aria-label="Sinal infravermelho"></canvas></div>
+            <div class="chartwrap"><canvas id="chartRed" aria-label="Sinal vermelho"></canvas></div>
+            <div id="noSignal" class="nosignal">
+              <p><strong>Nenhum sinal ainda.</strong></p>
+              <p>Ligue o ESP32 no cabo USB e toque em <b>Conectar ESP32</b>, ou use o simulador abaixo para testar.</p>
+            </div>
+          </div>
+          <p id="plotLabel" class="plotlabel"></p>
+        </div>
+
+        <aside class="vitals" aria-label="Sinais vitais">
+          <div class="vital">
+            <span class="vital-name">SpO₂</span>
+            <span class="vital-num"><b id="mSpo2">—</b><i>%</i></span>
+            <span class="vital-cmp" id="mSpo2Web">Navegador: —</span>
+          </div>
+          <div class="vital">
+            <span class="vital-name">Pulso</span>
+            <span class="vital-num"><b id="mBpm">—</b><i>bpm</i></span>
+            <span class="vital-cmp" id="mBpmWeb">Navegador: —</span>
+          </div>
+          <p class="vital-note">Valores grandes vêm do ESP32. A linha de baixo é a estimativa independente do navegador, para comparação.</p>
+          <dl class="readouts">
+            <div><dt>Qualidade</dt><dd id="mQuality" class="q">—</dd></div>
+            <div><dt>Perfusão</dt><dd><span id="mPi">—</span> %</dd></div>
+            <div><dt>Amostras</dt><dd id="mSamples">0</dd></div>
+            <div><dt>Taxa real</dt><dd><span id="mHz">—</span> Hz</dd></div>
+            <div class="wide"><dt>Saturação do ADC e linhas descartadas</dt><dd id="mSat">—</dd></div>
+          </dl>
+          <div class="marker">
+            <label for="markerLabel">Marcar evento</label>
+            <div class="marker-row">
+              <input id="markerLabel" placeholder="Apneia, tosse, movimento…" maxlength="200" />
+              <button id="btnMarker" class="btn" disabled>Marcar</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <div class="lower">
+        <section class="panel">
+          <h3>Eventos da sessão</h3>
+          <ul id="eventList" class="events"></ul>
+        </section>
+        <section class="panel">
+          <h3>Mensagens do ESP32</h3>
+          <pre id="espConsole" class="console" aria-live="off"></pre>
+        </section>
+        <details class="panel simbox">
+          <summary>Simulador: testar sem o sensor</summary>
+          <p class="muted">Gera um sinal no mesmo formato do seu firmware, para conferir o site sem hardware.</p>
           <div class="simrow">
-            <label class="inline-l">BPM <input id="simBpm" type="number" value="72" min="40" max="180" /></label>
-            <label class="inline-l">SpO2 <input id="simSpo2" type="number" value="97" min="80" max="100" /></label>
-            <label class="inline-l">Hz <select id="simFs"><option>25</option><option selected>50</option><option>100</option></select></label>
-            <label class="check"><input type="checkbox" id="simMillis" /> enviar millis</label>
-            <label class="check"><input type="checkbox" id="simFinger" checked /> dedo no sensor</label>
-            <button id="btnSim" class="btn small">Iniciar simulador</button>
+            <label class="mini">Pulso <input id="simBpm" type="number" value="72" min="40" max="180" /></label>
+            <label class="mini">SpO₂ <input id="simSpo2" type="number" value="97" min="80" max="100" /></label>
+            <label class="mini">Taxa <select id="simFs"><option value="25">25 Hz</option><option value="50" selected>50 Hz</option><option value="100">100 Hz</option></select></label>
+            <label class="mini check"><input type="checkbox" id="simMillis" /> Enviar millis()</label>
+            <label class="mini check"><input type="checkbox" id="simFinger" checked /> Dedo no sensor</label>
+            <button id="btnSim" class="btn">Iniciar simulador</button>
           </div>
         </details>
       </div>
-
-      <div class="card subjectbar">
-        <div><span class="muted">Indivíduo</span> <strong id="sbSubject">—</strong> <span id="sbDetails" class="muted"></span></div>
-        <div><span class="muted">Sessão</span> <code id="sbSession">—</code></div>
-        <div><span class="muted">Estado</span> <span id="sbState" class="state">—</span></div>
-      </div>
-
-      <div class="controls card">
-        <button id="btnStart" class="btn go">● Iniciar Coleta</button>
-        <button id="btnPause" class="btn" disabled>❚❚ Pausar</button>
-        <div class="marker">
-          <input id="markerLabel" placeholder="rótulo do evento (ex.: apneia, movimento)" maxlength="200" />
-          <button id="btnMarker" class="btn" disabled>⚑ Marcar</button>
-        </div>
-        <button id="btnFinish" class="btn stop" disabled>■ Finalizar Coleta</button>
-        <button id="btnCancel" class="btn ghost">Voltar ao cadastro</button>
-      </div>
-
-      <div class="metrics">
-        <div class="metric big"><span>SpO2 <em>(ESP32)</em></span><b id="mSpo2">—</b><i>%</i><small id="mSpo2Web">navegador: —</small></div>
-        <div class="metric big"><span>Frequência cardíaca <em>(ESP32)</em></span><b id="mBpm">—</b><i>BPM</i><small id="mBpmWeb">navegador: —</small></div>
-        <div class="metric"><span>Tempo de coleta</span><b id="mTime">00:00</b></div>
-        <div class="metric"><span>Amostras gravadas</span><b id="mSamples">0</b></div>
-        <div class="metric"><span>Taxa real</span><b id="mHz">—</b><i>Hz</i></div>
-        <div class="metric"><span>Índice de perfusão</span><b id="mPi">—</b><i>%</i></div>
-        <div class="metric"><span>Qualidade do sinal</span><b id="mQuality" class="q">—</b></div>
-        <div class="metric"><span>Saturação ADC / linhas inválidas</span><b id="mSat">—</b></div>
-      </div>
-
-      <div class="card chartcard">
-        <div class="chart-toolbar">
-          <div class="seg" role="group" aria-label="Tipo de sinal">
-            <button id="modeRaw" class="seg-btn">Bruto (raw)</button>
-            <button id="modeFilt" class="seg-btn active">Filtrado</button>
-          </div>
-          <label class="inline-l">Janela
-            <select id="winSel"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="20">20 s</option></select>
-          </label>
-          <label class="check"><input type="checkbox" id="chkInvert" checked /> Inverter (sístole para cima)</label>
-          <span id="plotLabel" class="plotlabel"></span>
-        </div>
-        <div class="chartwrap"><canvas id="chartIr"></canvas></div>
-        <div class="chartwrap"><canvas id="chartRed"></canvas></div>
-        <p id="noSignal" class="nosignal">Conecte o ESP32 pelo cabo USB (botão <b>Conectar ESP32</b>) ou use o <b>Simulador</b>.</p>
-      </div>
-
-      <div class="twocol">
-        <div class="card">
-          <h3>Eventos da sessão</h3>
-          <ul id="eventList" class="events"></ul>
-        </div>
-        <div class="card">
-          <h3>Console do ESP32 <span class="muted">(mensagens de texto e últimas linhas recebidas)</span></h3>
-          <pre id="espConsole" class="console"></pre>
-        </div>
-      </div>
     </section>
 
-    <!-- ============================ SESSÕES ============================ -->
-    <section id="viewHistorico" class="view">
-      <div class="card">
-        <div class="card-head row">
-          <h2>Sessões salvas neste navegador</h2>
-          <div class="btnrow">
-            <button id="btnSyncAll" class="btn small">Enviar pendentes para a nuvem</button>
-            <button id="btnRefresh" class="btn small ghost">Atualizar</button>
-          </div>
+    <!-- ======================================================= SESSÕES -->
+    <section id="viewHistorico" class="view" aria-labelledby="hHist">
+      <div class="page-head">
+        <div>
+          <h1 id="hHist">Sessões</h1>
+          <p class="lede">Coletas guardadas neste navegador. Baixe os arquivos, envie para a nuvem ou apague o que já foi salvo.</p>
         </div>
+        <div class="btnrow">
+          <button id="btnSyncAll" class="btn">Enviar pendentes para a nuvem</button>
+          <button id="btnRefresh" class="btn quiet">Atualizar</button>
+        </div>
+      </div>
+      <div class="panel flush">
         <div class="tablewrap">
           <table class="table">
-            <thead><tr><th>Início (local)</th><th>Indivíduo</th><th>Duração</th><th>Amostras</th><th>BPM/SpO2 ESP32</th><th>Nuvem</th><th>Arquivos / ações</th></tr></thead>
-            <tbody id="histBody"><tr><td colspan="7" class="muted">Nenhuma sessão ainda.</td></tr></tbody>
+            <thead><tr><th>Início</th><th>Indivíduo</th><th>Duração</th><th class="num">Amostras</th><th class="num">Pulso / SpO₂ (ESP32)</th><th>Nuvem</th><th>Arquivos</th></tr></thead>
+            <tbody id="histBody"><tr><td colspan="7" class="empty">Nenhuma coleta salva ainda.</td></tr></tbody>
           </table>
         </div>
       </div>
-      <div class="card" id="cloudCard">
-        <div class="card-head row">
-          <h2>Sessões na nuvem</h2>
-          <button id="btnCloudList" class="btn small">Carregar da nuvem</button>
+
+      <div class="page-head sub" id="cloudCard">
+        <div>
+          <h2>Na nuvem</h2>
+          <p id="cloudListInfo" class="lede">Entre na nuvem em Configurações para ver as coletas de toda a equipe, inclusive pelo iPhone.</p>
         </div>
-        <p id="cloudListInfo" class="muted">Faça login na aba Configurações para ver as sessões de toda a equipe (também funciona no iPhone).</p>
+        <button id="btnCloudList" class="btn">Carregar da nuvem</button>
+      </div>
+      <div class="panel flush">
         <div class="tablewrap">
           <table class="table">
-            <thead><tr><th>Início (local)</th><th>Indivíduo</th><th>Duração</th><th>Amostras</th><th>BPM/SpO2 ESP32</th><th>Fonte</th><th>Baixar</th></tr></thead>
+            <thead><tr><th>Início</th><th>Indivíduo</th><th>Duração</th><th class="num">Amostras</th><th class="num">Pulso / SpO₂ (ESP32)</th><th>Fonte</th><th>Baixar</th></tr></thead>
             <tbody id="cloudBody"></tbody>
           </table>
         </div>
       </div>
     </section>
 
-    <!-- ============================ CONFIGURAÇÕES ============================ -->
-    <section id="viewConfig" class="view">
-      <div class="card">
-        <h2>Salvamento local</h2>
-        <p class="muted">Tudo fica guardado neste navegador (IndexedDB), e os arquivos CSV, Excel e JSON são gerados ao finalizar cada coleta.</p>
-        <div class="grid g2">
-          <div>
-            <h3>Pasta de salvamento automático (PC)</h3>
-            <p class="muted" id="dirInfo">Nenhuma pasta escolhida: os arquivos vão para <b>Downloads</b>.</p>
-            <div class="btnrow">
-              <button id="btnChooseDir" class="btn small">Escolher pasta…</button>
-              <button id="btnForgetDir" class="btn small ghost">Usar Downloads</button>
-            </div>
-            <p class="muted small">Organização: <code>pasta/ID_do_indivíduo/data_hora_sessão/</code>. Disponível no Chrome/Edge do computador.</p>
+    <!-- ======================================================= CONFIGURAÇÕES -->
+    <section id="viewConfig" class="view" aria-labelledby="hCfg">
+      <div class="page-head"><div><h1 id="hCfg">Configurações</h1><p class="lede">Ficam salvas só neste navegador.</p></div></div>
+
+      <section class="fsec">
+        <div class="fsec-head"><h2>Onde salvar os arquivos</h2><p>Ao finalizar uma coleta são gerados CSV, Excel e um JSON com os metadados. Uma cópia também fica neste navegador.</p></div>
+        <div class="fsec-body">
+          <p id="dirInfo">Nenhuma pasta escolhida: os arquivos vão para Downloads.</p>
+          <div class="btnrow">
+            <button id="btnChooseDir" class="btn">Escolher pasta</button>
+            <button id="btnForgetDir" class="btn quiet">Usar Downloads</button>
           </div>
-          <div>
-            <h3>Download automático</h3>
-            <label class="check"><input type="checkbox" id="optAutoDl" checked /> Baixar automaticamente os arquivos ao finalizar (quando não houver pasta escolhida)</label>
-            <label class="check"><input type="checkbox" id="optCsv" checked /> CSV</label>
-            <label class="check"><input type="checkbox" id="optXlsx" checked /> Excel (.xlsx)</label>
-            <label class="check"><input type="checkbox" id="optJson" checked /> Metadados (.json)</label>
+          <p class="muted">Dentro da pasta, cada coleta fica em <code>código-do-indivíduo/data-hora/</code>. Só o Chrome e o Edge do computador permitem escolher pasta.</p>
+          <label class="switch"><input type="checkbox" id="optAutoDl" checked /><span class="track" aria-hidden="true"></span>Baixar automaticamente quando não houver pasta escolhida</label>
+          <div class="checks">
+            <label class="mini check"><input type="checkbox" id="optXlsx" checked /> Excel (.xlsx)</label>
+            <label class="mini check"><input type="checkbox" id="optCsv" checked /> CSV</label>
+            <label class="mini check"><input type="checkbox" id="optJson" checked /> Metadados (.json)</label>
           </div>
         </div>
-      </div>
+      </section>
 
-      <div class="card">
-        <h2>Nuvem (Supabase)</h2>
-        <p class="muted">Opcional. Crie um projeto gratuito em supabase.com e rode o arquivo <code>supabase/schema.sql</code> no SQL Editor. Depois crie os usuários da equipe em Authentication → Users. Instruções no README.</p>
-        <div class="grid g2">
-          <label>URL do projeto<input id="cfgUrl" placeholder="https://xxxxxxxx.supabase.co" /></label>
-          <label>Chave anon / publishable<input id="cfgKey" placeholder="eyJ... ou sb_publishable_..." /></label>
+      <section class="fsec">
+        <div class="fsec-head"><h2>Nuvem (Supabase)</h2><p>Opcional. Permite ver as coletas de outros aparelhos. O passo a passo está no README.</p></div>
+        <div class="fsec-body">
+          <div class="grid g2">
+            <label class="field">URL do projeto<input id="cfgUrl" placeholder="https://xxxxxxxx.supabase.co" spellcheck="false" /></label>
+            <label class="field">Chave anon ou publishable<input id="cfgKey" placeholder="eyJ… ou sb_publishable_…" spellcheck="false" /></label>
+          </div>
+          <div class="btnrow"><button id="btnSaveCloud" class="btn">Salvar configuração</button></div>
+          <div id="loginBox" class="grid g3 login">
+            <label class="field">E-mail<input id="loginEmail" type="email" autocomplete="username" /></label>
+            <label class="field">Senha<input id="loginPass" type="password" autocomplete="current-password" /></label>
+            <div class="btnrow end"><button id="btnLogin" class="btn primary">Entrar</button></div>
+          </div>
+          <div id="logoutBox" hidden>
+            <p>Conectado como <b id="loginUser"></b>. <span id="cloudPing" class="muted"></span></p>
+            <div class="btnrow"><button id="btnTestCloud" class="btn">Testar conexão</button><button id="btnLogout" class="btn quiet">Sair</button></div>
+          </div>
         </div>
-        <div class="btnrow mt"><button id="btnSaveCloud" class="btn small">Salvar configuração</button></div>
-        <hr />
-        <div id="loginBox" class="grid g3">
-          <label>E-mail<input id="loginEmail" type="email" autocomplete="username" /></label>
-          <label>Senha<input id="loginPass" type="password" autocomplete="current-password" /></label>
-          <div class="btnrow end"><button id="btnLogin" class="btn primary small">Entrar</button></div>
-        </div>
-        <div id="logoutBox" hidden>
-          <p>Conectado como <b id="loginUser"></b>. <span id="cloudPing" class="muted"></span></p>
-          <div class="btnrow"><button id="btnTestCloud" class="btn small">Testar conexão</button><button id="btnLogout" class="btn small ghost">Sair</button></div>
-        </div>
-      </div>
+      </section>
 
-      <div class="card">
-        <h2>Processamento</h2>
-        <div class="grid g4">
-          <label>Limiar de dedo (IR)<input id="cfgFinger" type="number" value="40000" /></label>
-          <label>SpO2 navegador: A<input id="cfgA" type="number" step="any" value="110" /></label>
-          <label>B (× R)<input id="cfgB" type="number" step="any" value="-25" /></label>
-          <label>C (× R²)<input id="cfgC" type="number" step="any" value="0" /></label>
+      <section class="fsec">
+        <div class="fsec-head"><h2>Processamento</h2><p>A estimativa do navegador usa SpO₂ = A + B·R + C·R². Os sinais brutos ficam sempre salvos, então dá para recalcular depois.</p></div>
+        <div class="fsec-body">
+          <div class="grid g4">
+            <label class="field">Limiar de dedo (IR)<input id="cfgFinger" type="number" value="40000" /></label>
+            <label class="field">A<input id="cfgA" type="number" step="any" value="110" /></label>
+            <label class="field">B<input id="cfgB" type="number" step="any" value="-25" /></label>
+            <label class="field">C<input id="cfgC" type="number" step="any" value="0" /></label>
+          </div>
+          <div class="btnrow"><button id="btnSaveProc" class="btn">Aplicar</button></div>
         </div>
-        <p class="muted small">A estimativa do navegador usa SpO2 = A + B·R + C·R², com R = razão das razões. Ela é independente do valor calculado no ESP32 e serve para comparar os dois. Os sinais brutos ficam sempre salvos, então dá para reprocessar depois.</p>
-        <div class="btnrow mt"><button id="btnSaveProc" class="btn small">Aplicar</button></div>
-      </div>
+      </section>
 
-      <div class="card">
-        <h2>Compatibilidade deste navegador</h2>
-        <ul id="compatList" class="compat"></ul>
-      </div>
+      <section class="fsec">
+        <div class="fsec-head"><h2>Este navegador</h2><p>O que funciona aqui.</p></div>
+        <div class="fsec-body"><ul id="compatList" class="compat"></ul></div>
+      </section>
     </section>
   </main>
 
-  <dialog id="dlgResult">
-    <h2>Coleta finalizada</h2>
+  <dialog id="dlgResult" aria-labelledby="dlgTitle">
+    <h2 id="dlgTitle">Coleta finalizada</h2>
     <div id="resultBody"></div>
-    <div class="actions">
-      <button id="btnAgain" class="btn">Nova coleta (mesmo indivíduo)</button>
-      <button id="btnNewSubject" class="btn primary">Novo indivíduo</button>
+    <div class="form-actions">
+      <button id="btnAgain" class="btn">Nova coleta com o mesmo indivíduo</button>
+      <button id="btnNewSubject" class="btn primary">Cadastrar outro indivíduo</button>
     </div>
   </dialog>
 
-  <div id="toast" class="toast" role="status"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="vendor/chart.umd.min.js"></script>
   <script src="vendor/xlsx.full.min.js"></script>
