@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f1c24" />
+  <title>PPG Monitor — MAX30102</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='8' fill='%230f1c24'/%3E%3Cpolyline points='4,22 12,22 15,11 20,31 24,16 27,22 36,22' fill='none' stroke='%234fd1c5' stroke-width='3.5' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 40 20" width="34" height="17"><polyline points="0,12 8,12 11,4 15,18 19,8 22,12 40,12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg>
+      </span>
+      <div>
+        <h1>PPG Monitor</h1>
+        <small>MAX30102 · ESP32 via USB-serial</small>
+      </div>
+    </div>
+    <div class="pills">
+      <span id="pillSrc" class="pill off">ESP32: desconectado</span>
+      <span id="pillHz" class="pill neutral">— Hz</span>
+      <span id="pillSave" class="pill neutral">Arquivos: Downloads</span>
+      <span id="pillCloud" class="pill neutral">Nuvem: desativada</span>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-view="viewCadastro">1 · Cadastro</button>
+    <button class="tab" data-view="viewColeta" id="tabColeta" disabled title="Faça o cadastro primeiro">2 · Coleta</button>
+    <button class="tab" data-view="viewHistorico">3 · Sessões</button>
+    <button class="tab" data-view="viewConfig">⚙ Configurações</button>
+  </nav>
+
+  <div id="bannerArea"></div>
+
+  <main>
+    <!-- ============================ CADASTRO ============================ -->
+    <section id="viewCadastro" class="view active">
+      <form id="formSubject" class="card form" novalidate>
+        <div class="card-head">
+          <h2>Cadastro do indivíduo</h2>
+          <p class="muted">Obrigatório antes de liberar a coleta. Campos com * são obrigatórios.</p>
+          <label class="inline">Carregar cadastrado:
+            <select id="selExisting"><option value="">— novo indivíduo —</option></select>
+          </label>
+        </div>
+
+        <fieldset>
+          <legend>Identificação</legend>
+          <div class="grid g3">
+            <label>ID do indivíduo
+              <input name="subject_id" placeholder="ex.: VOL-001 (vazio = gerado automaticamente)" maxlength="60" autocapitalize="characters" />
+            </label>
+            <label>Nome / identificador
+              <input name="display_name" placeholder="nome ou apenas o código" maxlength="120" />
+            </label>
+            <label class="check"><input type="checkbox" name="anonymous" id="fAnon" /> Identificação anônima (não armazenar nome)</label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Dados demográficos</legend>
+          <div class="grid g4">
+            <label>Idade (anos) *<input name="age" type="number" inputmode="numeric" min="0" max="130" required /></label>
+            <label>Sexo biológico *
+              <select name="sex" required>
+                <option value="">Selecione…</option>
+                <option value="feminino">Feminino</option>
+                <option value="masculino">Masculino</option>
+                <option value="intersexo">Intersexo</option>
+                <option value="nao_informado">Prefere não informar</option>
+              </select>
+            </label>
+            <label>Fototipo (Fitzpatrick) *
+              <select name="fitzpatrick" required>
+                <option value="">Selecione…</option>
+                <option value="I">I — muito clara, sempre queima, nunca bronzeia</option>
+                <option value="II">II — clara, queima fácil, bronzeia pouco</option>
+                <option value="III">III — morena clara, queima moderado, bronzeia</option>
+                <option value="IV">IV — morena moderada, queima pouco, bronzeia fácil</option>
+                <option value="V">V — morena escura, raramente queima</option>
+                <option value="VI">VI — negra, nunca queima</option>
+              </select>
+            </label>
+            <label>Cor/raça autodeclarada (IBGE)
+              <select name="skin_color">
+                <option value="">Não informado</option>
+                <option value="branca">Branca</option>
+                <option value="preta">Preta</option>
+                <option value="parda">Parda</option>
+                <option value="amarela">Amarela</option>
+                <option value="indigena">Indígena</option>
+              </select>
+            </label>
+          </div>
+          <div class="swatches" aria-hidden="true">
+            <span style="background:#f6e3d4">I</span><span style="background:#e9c9a8">II</span><span style="background:#d3a27a">III</span>
+            <span style="background:#a8754f">IV</span><span style="background:#7a4e2f">V</span><span style="background:#4a2f1d">VI</span>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Atividade física</legend>
+          <div class="grid g3">
+            <label>Nível *
+              <select name="activity_level" required>
+                <option value="">Selecione…</option>
+                <option value="sedentario">Sedentário</option>
+                <option value="leve">Leve</option>
+                <option value="moderada">Moderada</option>
+                <option value="intensa">Intensa</option>
+              </select>
+            </label>
+            <label>Frequência semanal (dias, 0–7) *<input name="activity_freq_week" type="number" inputmode="numeric" min="0" max="7" required /></label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Fatores clínicos / interferentes</legend>
+          <div class="grid g4">
+            <label class="check"><input type="checkbox" name="nail_polish" /> Esmalte / unha artificial</label>
+            <label>Temperatura periférica *
+              <select name="peripheral_temp" required>
+                <option value="">Selecione…</option>
+                <option value="fria">Fria</option>
+                <option value="normal">Normal</option>
+                <option value="quente">Quente</option>
+                <option value="nao_avaliada">Não avaliada</option>
+              </select>
+            </label>
+            <label>Tabagismo *
+              <select name="smoking" required>
+                <option value="">Selecione…</option>
+                <option value="nunca">Nunca fumou</option>
+                <option value="ex">Ex-fumante</option>
+                <option value="atual">Fumante atual</option>
+                <option value="nao_informado">Não informado</option>
+              </select>
+            </label>
+            <label>Condições respiratórias<input name="respiratory_conditions" placeholder="ex.: asma, DPOC, nenhuma" /></label>
+          </div>
+          <div class="grid g2">
+            <label>Outras condições / medicamentos<input name="other_conditions" placeholder="ex.: anemia, Raynaud, betabloqueador" /></label>
+            <label>Observações clínicas<textarea name="clinical_notes" rows="2" placeholder="ex.: mãos frias, cafeína há 1 h, repouso de 5 min"></textarea></label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Dados desta sessão</legend>
+          <div class="grid g3">
+            <label>Local de medida
+              <select name="finger_site">
+                <option>Indicador direito</option><option>Indicador esquerdo</option>
+                <option>Médio direito</option><option>Médio esquerdo</option>
+                <option>Polegar</option><option>Lóbulo da orelha</option><option>Outro</option>
+              </select>
+            </label>
+            <label>Operador<input name="operator" placeholder="quem conduz a coleta" /></label>
+            <label>Observações da sessão<input name="session_notes" placeholder="ex.: repouso sentado, protocolo A" /></label>
+          </div>
+        </fieldset>
+
+        <div id="formErrors" class="errors" role="alert"></div>
+        <div class="actions">
+          <button type="submit" class="btn primary">Salvar cadastro e liberar coleta →</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ============================ COLETA ============================ -->
+    <section id="viewColeta" class="view">
+      <div class="card connbar">
+        <div class="conn-main">
+          <button id="btnConnect" class="btn primary">🔌 Conectar ESP32 (USB)</button>
+          <button id="btnReconnect" class="btn" hidden>↻ Reconectar porta anterior</button>
+          <label class="inline-l">Baud
+            <select id="selBaud"><option>9600</option><option>57600</option><option selected>115200</option><option>230400</option><option>460800</option><option>921600</option></select>
+          </label>
+          <span id="connInfo" class="muted"></span>
+        </div>
+        <details class="simbox">
+          <summary>Simulador (testar sem o sensor)</summary>
+          <div class="simrow">
+            <label class="inline-l">BPM <input id="simBpm" type="number" value="72" min="40" max="180" /></label>
+            <label class="inline-l">SpO2 <input id="simSpo2" type="number" value="97" min="80" max="100" /></label>
+            <label class="inline-l">Hz <select id="simFs"><option>25</option><option selected>50</option><option>100</option></select></label>
+            <label class="check"><input type="checkbox" id="simMillis" /> enviar millis</label>
+            <label class="check"><input type="checkbox" id="simFinger" checked /> dedo no sensor</label>
+            <button id="btnSim" class="btn small">Iniciar simulador</button>
+          </div>
+        </details>
+      </div>
+
+      <div class="card subjectbar">
+        <div><span class="muted">Indivíduo</span> <strong id="sbSubject">—</strong> <span id="sbDetails" class="muted"></span></div>
+        <div><span class="muted">Sessão</span> <code id="sbSession">—</code></div>
+        <div><span class="muted">Estado</span> <span id="sbState" class="state">—</span></div>
+      </div>
+
+      <div class="controls card">
+        <button id="btnStart" class="btn go">● Iniciar Coleta</button>
+        <button id="btnPause" class="btn" disabled>❚❚ Pausar</button>
+        <div class="marker">
+          <input id="markerLabel" placeholder="rótulo do evento (ex.: apneia, movimento)" maxlength="200" />
+          <button id="btnMarker" class="btn" disabled>⚑ Marcar</button>
+        </div>
+        <button id="btnFinish" class="btn stop" disabled>■ Finalizar Coleta</button>
+        <button id="btnCancel" class="btn ghost">Voltar ao cadastro</button>
+      </div>
+
+      <div class="metrics">
+        <div class="metric big"><span>SpO2 <em>(ESP32)</em></span><b id="mSpo2">—</b><i>%</i><small id="mSpo2Web">navegador: —</small></div>
+        <div class="metric big"><span>Frequência cardíaca <em>(ESP32)</em></span><b id="mBpm">—</b><i>BPM</i><small id="mBpmWeb">navegador: —</small></div>
+        <div class="metric"><span>Tempo de coleta</span><b id="mTime">00:00</b></div>
+        <div class="metric"><span>Amostras gravadas</span><b id="mSamples">0</b></div>
+        <div class="metric"><span>Taxa real</span><b id="mHz">—</b><i>Hz</i></div>
+        <div class="metric"><span>Índice de perfusão</span><b id="mPi">—</b><i>%</i></div>
+        <div class="metric"><span>Qualidade do sinal</span><b id="mQuality" class="q">—</b></div>
+        <div class="metric"><span>Saturação ADC / linhas inválidas</span><b id="mSat">—</b></div>
+      </div>
+
+      <div class="card chartcard">
+        <div class="chart-toolbar">
+          <div class="seg" role="group" aria-label="Tipo de sinal">
+            <button id="modeRaw" class="seg-btn">Bruto (raw)</button>
+            <button id="modeFilt" class="seg-btn active">Filtrado</button>
+          </div>
+          <label class="inline-l">Janela
+            <select id="winSel"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="20">20 s</option></select>
+          </label>
+          <label class="check"><input type="checkbox" id="chkInvert" checked /> Inverter (sístole para cima)</label>
+          <span id="plotLabel" class="plotlabel"></span>
+        </div>
+        <div class="chartwrap"><canvas id="chartIr"></canvas></div>
+        <div class="chartwrap"><canvas id="chartRed"></canvas></div>
+        <p id="noSignal" class="nosignal">Conecte o ESP32 pelo cabo USB (botão <b>Conectar ESP32</b>) ou use o <b>Simulador</b>.</p>
+      </div>
+
+      <div class="twocol">
+        <div class="card">
+          <h3>Eventos da sessão</h3>
+          <ul id="eventList" class="events"></ul>
+        </div>
+        <div class="card">
+          <h3>Console do ESP32 <span class="muted">(mensagens de texto e últimas linhas recebidas)</span></h3>
+          <pre id="espConsole" class="console"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================ SESSÕES ============================ -->
+    <section id="viewHistorico" class="view">
+      <div class="card">
+        <div class="card-head row">
+          <h2>Sessões salvas neste navegador</h2>
+          <div class="btnrow">
+            <button id="btnSyncAll" class="btn small">Enviar pendentes para a nuvem</button>
+            <button id="btnRefresh" class="btn small ghost">Atualizar</button>
+          </div>
+        </div>
+        <div class="tablewrap">
+          <table class="table">
+            <thead><tr><th>Início (local)</th><th>Indivíduo</th><th>Duração</th><th>Amostras</th><th>BPM/SpO2 ESP32</th><th>Nuvem</th><th>Arquivos / ações</th></tr></thead>
+            <tbody id="histBody"><tr><td colspan="7" class="muted">Nenhuma sessão ainda.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card" id="cloudCard">
+        <div class="card-head row">
+          <h2>Sessões na nuvem</h2>
+          <button id="btnCloudList" class="btn small">Carregar da nuvem</button>
+        </div>
+        <p id="cloudListInfo" class="muted">Faça login na aba Configurações para ver as sessões de toda a equipe (também funciona no iPhone).</p>
+        <div class="tablewrap">
+          <table class="table">
+            <thead><tr><th>Início (local)</th><th>Indivíduo</th><th>Duração</th><th>Amostras</th><th>BPM/SpO2 ESP32</th><th>Fonte</th><th>Baixar</th></tr></thead>
+            <tbody id="cloudBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================ CONFIGURAÇÕES ============================ -->
+    <section id="viewConfig" class="view">
+      <div class="card">
+        <h2>Salvamento local</h2>
+        <p class="muted">Tudo fica guardado neste navegador (IndexedDB), e os arquivos CSV, Excel e JSON são gerados ao finalizar cada coleta.</p>
+        <div class="grid g2">
+          <div>
+            <h3>Pasta de salvamento automático (PC)</h3>
+            <p class="muted" id="dirInfo">Nenhuma pasta escolhida: os arquivos vão para <b>Downloads</b>.</p>
+            <div class="btnrow">
+              <button id="btnChooseDir" class="btn small">Escolher pasta…</button>
+              <button id="btnForgetDir" class="btn small ghost">Usar Downloads</button>
+            </div>
+            <p class="muted small">Organização: <code>pasta/ID_do_indivíduo/data_hora_sessão/</code>. Disponível no Chrome/Edge do computador.</p>
+          </div>
+          <div>
+            <h3>Download automático</h3>
+            <label class="check"><input type="checkbox" id="optAutoDl" checked /> Baixar automaticamente os arquivos ao finalizar (quando não houver pasta escolhida)</label>
+            <label class="check"><input type="checkbox" id="optCsv" checked /> CSV</label>
+            <label class="check"><input type="checkbox" id="optXlsx" checked /> Excel (.xlsx)</label>
+            <label class="check"><input type="checkbox" id="optJson" checked /> Metadados (.json)</label>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Nuvem (Supabase)</h2>
+        <p class="muted">Opcional. Crie um projeto gratuito em supabase.com e rode o arquivo <code>supabase/schema.sql</code> no SQL Editor. Depois crie os usuários da equipe em Authentication → Users. Instruções no README.</p>
+        <div class="grid g2">
+          <label>URL do projeto<input id="cfgUrl" placeholder="https://xxxxxxxx.supabase.co" /></label>
+          <label>Chave anon / publishable<input id="cfgKey" placeholder="eyJ... ou sb_publishable_..." /></label>
+        </div>
+        <div class="btnrow mt"><button id="btnSaveCloud" class="btn small">Salvar configuração</button></div>
+        <hr />
+        <div id="loginBox" class="grid g3">
+          <label>E-mail<input id="loginEmail" type="email" autocomplete="username" /></label>
+          <label>Senha<input id="loginPass" type="password" autocomplete="current-password" /></label>
+          <div class="btnrow end"><button id="btnLogin" class="btn primary small">Entrar</button></div>
+        </div>
+        <div id="logoutBox" hidden>
+          <p>Conectado como <b id="loginUser"></b>. <span id="cloudPing" class="muted"></span></p>
+          <div class="btnrow"><button id="btnTestCloud" class="btn small">Testar conexão</button><button id="btnLogout" class="btn small ghost">Sair</button></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Processamento</h2>
+        <div class="grid g4">
+          <label>Limiar de dedo (IR)<input id="cfgFinger" type="number" value="40000" /></label>
+          <label>SpO2 navegador: A<input id="cfgA" type="number" step="any" value="110" /></label>
+          <label>B (× R)<input id="cfgB" type="number" step="any" value="-25" /></label>
+          <label>C (× R²)<input id="cfgC" type="number" step="any" value="0" /></label>
+        </div>
+        <p class="muted small">A estimativa do navegador usa SpO2 = A + B·R + C·R², com R = razão das razões. Ela é independente do valor calculado no ESP32 e serve para comparar os dois. Os sinais brutos ficam sempre salvos, então dá para reprocessar depois.</p>
+        <div class="btnrow mt"><button id="btnSaveProc" class="btn small">Aplicar</button></div>
+      </div>
+
+      <div class="card">
+        <h2>Compatibilidade deste navegador</h2>
+        <ul id="compatList" class="compat"></ul>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="dlgResult">
+    <h2>Coleta finalizada</h2>
+    <div id="resultBody"></div>
+    <div class="actions">
+      <button id="btnAgain" class="btn">Nova coleta (mesmo indivíduo)</button>
+      <button id="btnNewSubject" class="btn primary">Novo indivíduo</button>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status"></div>
+
+  <script src="vendor/chart.umd.min.js"></script>
+  <script src="vendor/xlsx.full.min.js"></script>
+  <script src="config.js"></script>
+  <script src="js/dsp.js"></script>
+  <script src="js/acquisition.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/cloud.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
