@@ -72,20 +72,29 @@ A aba **⚙ Configurações → Compatibilidade** mostra o que o navegador atual
 
 ---
 
-## 5. Nuvem (Supabase), opcional
+## 5. Nuvem (Supabase)
 
-1. Crie um projeto gratuito em https://supabase.com.
-2. **SQL Editor → New query** → cole o conteúdo de `supabase/schema.sql` → **Run**. Isso cria as tabelas `subjects`, `sessions`, `ppg_samples`, `session_events` e `sync_log`, com segurança RLS.
-3. **Authentication → Users → Add user**: crie um usuário (e-mail e senha) para cada pessoa da equipe. Em *Authentication → Sign In / Providers*, desative "Allow new users to sign up" para que ninguém crie conta sozinho.
-4. **Project Settings → API**: copie a **Project URL** e a chave **anon / publishable**.
-5. No site: **⚙ Configurações → Nuvem** → cole a URL e a chave → **Salvar** → faça **login**.
-   Para não precisar colar em cada navegador, preencha `config.js` com a URL e a chave antes de publicar.
+O site já está ligado ao projeto Supabase **ppg-monitor** (região São Paulo); a URL e a chave pública estão em `config.js`. As tabelas e as regras de segurança de `supabase/schema.sql` já foram aplicadas.
 
-**Segurança:** a chave anon/publishable é pública por natureza (ela fica no site). Quem protege os dados é o **login + RLS**: sem login, ninguém lê nem grava nada. **Nunca** use a chave `service_role` no site. Como são dados de voluntários, prefira IDs anônimos e siga o protocolo do seu comitê de ética / LGPD.
+**Quem pode ver os dados:** só quem está na **lista de membros da equipe** (tabela `lab_members`). Ter uma conta no Supabase não basta, então mesmo que alguém crie uma conta sozinho, não enxerga nada.
 
-**Funcionamento:** ao finalizar, a sessão é enviada automaticamente. Se a internet ou a nuvem cair, ela fica **Pendente** e é reenviada a cada 60 s, quando a conexão volta, ou pelo botão **Enviar pendentes**. O envio pode ser repetido sem duplicar dados. Na aba **Sessões → Sessões na nuvem** dá para baixar qualquer coleta da equipe, inclusive pelo iPhone.
+**Para liberar uma pessoa:**
+1. No painel do Supabase: **Authentication → Users → Add user → Create new user**. Informe e-mail e senha e marque **Auto Confirm User**.
+2. Adicione a pessoa à equipe: **SQL Editor** → rode
+   ```sql
+   insert into public.lab_members (user_id, email)
+   select id, email from auth.users where email = 'pessoa@exemplo.com';
+   ```
+   (ou peça ao Claude, que faz isso pelo plugin do Supabase).
+3. No site: **Configurações → Nuvem → Entrar** com esse e-mail e senha.
 
----
+Recomendado: em **Authentication → Sign In / Providers**, desligue **Allow new users to sign up**.
+
+**Funcionamento:** ao finalizar, a sessão é enviada automaticamente. Se a internet cair, ela fica **Pendente** e é reenviada a cada 60 s ou quando a conexão volta. O envio pode ser repetido sem duplicar dados. Na aba **Sessões → Na nuvem** dá para baixar qualquer coleta da equipe, inclusive pelo iPhone.
+
+**Espaço:** o plano gratuito tem 500 MB de banco. Uma hora de coleta a 50 Hz ocupa cerca de 20–25 MB.
+
+Para usar outro projeto, troque a URL e a chave em `config.js` e rode `supabase/schema.sql` no SQL Editor do novo projeto.
 
 ## 6. Formato serial aceito
 
