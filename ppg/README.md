@@ -44,7 +44,8 @@ A aba **⚙ Configurações → Compatibilidade** mostra o que o navegador atual
    - **PC (Chrome/Edge):** escolha uma vez uma pasta em *Configurações → Pasta de salvamento automático*. Daí em diante tudo é gravado em `pasta/ID_do_indivíduo/data_hora_sessão/`.
    - **Sem pasta escolhida, ou no celular:** os arquivos são baixados para **Downloads**.
    - Sempre fica também uma cópia **dentro do navegador**, que aparece na aba **Sessões**. De lá dá para baixar de novo, enviar para a nuvem ou apagar.
-4. **Proteção contra perda de dados:** durante a coleta, as amostras são gravadas no navegador a cada 5 s. Se a aba fechar ou o PC desligar, ao reabrir o site aparece **"Coleta interrompida encontrada → Recuperar e salvar arquivos"**.
+4. **Se a página recarregar** (o Chrome pode descartar abas paradas em segundo plano para economizar memória, ou um F5 sem querer), o site volta sozinho para onde estava: mesmo indivíduo, ESP32 reconectado automaticamente e, se estava gravando, a coleta volta **pausada** com tudo o que já tinha sido gravado. Basta clicar em **Retomar**. O intervalo em que a página ficou fora aparece no arquivo como um salto no tempo e um evento "Coleta continuada". As amostras são salvas no navegador a cada 2 s e sempre que você sai da aba.
+   Para o Chrome não descartar a aba: **Configurações → Desempenho → Sempre manter estes sites ativos → Adicionar** → `lucas8022.github.io`. Se o cabo for desconectado e religado, o site também reconecta sozinho.
 
 **Celular:** a tela fica ligada automaticamente durante a coleta. Mesmo assim, não troque de app nem bloqueie o telefone enquanto grava.
 

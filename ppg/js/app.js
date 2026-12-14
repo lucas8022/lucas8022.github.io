@@ -248,8 +248,12 @@
   function recordSample(p, t) {
     const s = st.sess;
     if (!s || s.state !== 'recording') return;
-    if (s.tStart === null) { s.tStart = t; s.startWall = Date.now(); }
-    const tRel = t - s.tStart;
+    if (s.tStart === null) {
+      s.tStart = t;
+      if (s.startWall === null) { s.startWall = Date.now(); s.tOffset = 0; }
+      else s.tOffset = Date.now() - s.startWall;   // coleta continuada após recarregar a página
+    }
+    const tRel = (s.tOffset || 0) + (t - s.tStart);
     s.lastTrel = tRel;
     const when = new Date(s.startWall + tRel);
     const m = analyzer.metrics;
@@ -303,6 +307,7 @@
     try {
       await src.open(settings.baud, port);
       st.portInfo = src.info;
+      rememberPort(src.port);
       refreshKnownPorts();
     } catch (e) {
       st.src = null; st.srcKind = null;
@@ -315,7 +320,53 @@
 
   async function disconnect() {
     const s = st.src;
+    if (st.srcKind === 'serial') forgetPortAuto();   // desconectado de propósito: não reconecta sozinho
     if (s) await s.close();
+  }
+
+  // ---- Reconexão automática (depois de recarregar a página ou religar o cabo)
+  const LS_PORT = 'ppg-serial-auto';
+  function rememberPort(port) {
+    const i = port && port.getInfo ? port.getInfo() : {};
+    try { localStorage.setItem(LS_PORT, JSON.stringify({ auto: true, baud: settings.baud, vid: i.usbVendorId || null, pid: i.usbProductId || null })); } catch (_) { /* ignora */ }
+  }
+  function forgetPortAuto() {
+    try { const c = JSON.parse(localStorage.getItem(LS_PORT) || '{}'); c.auto = false; localStorage.setItem(LS_PORT, JSON.stringify(c)); } catch (_) { /* ignora */ }
+  }
+  let autoBusy = false;
+  async function autoReconnect(reason) {
+    if (!ACQ.SerialSource.supported() || st.connected || st.src || autoBusy) return false;
+    let cfg; try { cfg = JSON.parse(localStorage.getItem(LS_PORT) || 'null'); } catch (_) { cfg = null; }
+    if (!cfg || !cfg.auto) return false;
+    autoBusy = true;
+    try {
+      const ports = await navigator.serial.getPorts();
+      const port = ports.find((p) => { const i = p.getInfo ? p.getInfo() : {}; return !cfg.vid || (i.usbVendorId === cfg.vid && i.usbProductId === cfg.pid); }) || (ports.length === 1 ? ports[0] : null);
+      if (!port) return false;
+      if (cfg.baud) { settings.baud = cfg.baud; $('selBaud').value = String(cfg.baud); }
+      // a porta pode levar um instante para ser liberada pela aba anterior / pelo sistema
+      for (let tentativa = 1; tentativa <= 4 && !st.connected; tentativa++) {
+        prepareForNewSource();
+        const src = new ACQ.SerialSource({
+          onText: (txt, t) => parser.feed(txt, t), onStatus: onSrcStatus,
+          onError: (e) => consoleLog('Erro na porta serial: ' + e.message)
+        });
+        st.src = src; st.srcKind = 'serial';
+        try {
+          await src.open(settings.baud, port);
+          st.portInfo = src.info;
+          consoleLog(reason === 'cabo' ? 'Cabo religado: reconectado automaticamente.' : 'Reconectado automaticamente à porta anterior.');
+          toast('ESP32 reconectado automaticamente.');
+          renderAll();
+          return true;
+        } catch (e) {
+          st.src = null; st.srcKind = null;
+          await new Promise((r) => setTimeout(r, 800 * tentativa));
+        }
+      }
+      consoleLog('Não foi possível reconectar sozinho. Clique em Conectar ESP32.');
+      return false;
+    } finally { autoBusy = false; renderAll(); }
   }
 
   async function refreshKnownPorts() {
@@ -348,7 +399,7 @@
   function newSession(subject, fields) {
     st.sess = {
       id: crypto.randomUUID(), subject, fields, state: 'ready',
-      rows: [], flushed: 0, chunkN: 0, tStart: null, startWall: null, lastTrel: 0,
+      rows: [], flushed: 0, chunkN: 0, tStart: null, startWall: null, tOffset: 0, lastTrel: 0,
       events: [], pendingMarker: '', invalid: 0, started: null
     };
     st.markers = [];
@@ -569,6 +620,38 @@
   }
 
   // ------------------------------------------------------------ recuperação de coletas interrompidas
+  /** Reabre uma coleta interrompida (página recarregada/descartada) e deixa pronta para continuar. */
+  async function continueSession(m) {
+    if (st.sess && (st.sess.state === 'recording' || st.sess.state === 'paused' || st.sess.state === 'finishing')) {
+      toast('Finalize a coleta atual antes de continuar outra.', true); return false;
+    }
+    const id = m.session.session_id;
+    const rows = await DB.getRows(id);
+    const chunkN = await DB.chunkCount(id);
+    const first = rows[0], last = rows[rows.length - 1];
+    const fields = { finger_site: m.session.finger_site, operator: m.session.operator, session_notes: m.session.session_notes };
+    st.subject = m.subject; st.sessionFields = fields;
+    st.sess = {
+      id, subject: m.subject, fields, state: 'paused',
+      rows, flushed: rows.length, chunkN, tStart: null,
+      // instante de parede da amostra 0 (para os próximos timestamps continuarem coerentes)
+      startWall: first ? Date.parse(first[S.C.timestamp_utc]) - first[S.C.t_ms] : Date.parse(m.session.started_at_utc),
+      tOffset: 0, lastTrel: last ? last[S.C.t_ms] : 0,
+      events: m.events || [], pendingMarker: '', invalid: m.session.invalid_lines || 0,
+      started: { utc: m.session.started_at_utc, local: m.session.started_at_local },
+      source: m.session.source, portInfo: m.session.port_info
+    };
+    st.markers = [];
+    addEvent('continuada', 'Coleta continuada depois de a página recarregar');
+    await flush();
+    saveContext();
+    $('tabColeta').disabled = false; $('tabColeta').title = '';
+    showView('viewColeta');
+    renderAll();
+    toast(`Coleta de ${m.subject.subject_id} restaurada (${rows.length.toLocaleString('pt-BR')} amostras). Está pausada: clique em Retomar.`);
+    return true;
+  }
+
   async function checkRecovery() {
     const list = (await DB.listSessions()).filter((m) => m.status === 'recording');
     const area = $('bannerArea');
@@ -578,8 +661,9 @@
       const div = document.createElement('div');
       div.className = 'banner warn recov';
       div.innerHTML = `<span class="grow"><strong>Uma coleta foi interrompida.</strong> ${esc(m.subject.subject_id)}, iniciada em ${esc(fmtWhen(m.session.started_at_local))}, com ${(m.session.n_samples || 0).toLocaleString('pt-BR')} amostras salvas.</span>
-        <button class="btn small primary">Recuperar e salvar arquivos</button><button class="btn small quiet">Descartar</button>`;
-      const [bRec, bDel] = div.querySelectorAll('button');
+        <button class="btn small primary">Continuar esta coleta</button><button class="btn small">Finalizar e salvar arquivos</button><button class="btn small quiet">Descartar</button>`;
+      const [bCont, bRec, bDel] = div.querySelectorAll('button');
+      bCont.onclick = async () => { if (await continueSession(m)) div.remove(); };
       bRec.onclick = async () => {
         const rows = await DB.getRows(m.session.session_id);
         const lastRow = rows[rows.length - 1];
@@ -609,8 +693,11 @@
   }
   function releaseWakeLock() { try { if (st.wakeLock) st.wakeLock.release(); } catch (_) { /* ignora */ } st.wakeLock = null; }
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && st.sess && (st.sess.state === 'recording' || st.sess.state === 'paused')) requestWakeLock();
+    const active = st.sess && (st.sess.state === 'recording' || st.sess.state === 'paused');
+    if (!document.hidden && active) requestWakeLock();
+    if (document.hidden && active) flush();   // salva já: a aba pode ser descartada em segundo plano
   });
+  window.addEventListener('pagehide', () => { if (st.sess && st.sess.started && st.sess.state !== 'finishing') flush(); });
   window.addEventListener('beforeunload', (e) => {
     if (st.sess && st.sess.state !== 'ready') { e.preventDefault(); e.returnValue = ''; }
   });
@@ -620,7 +707,7 @@
   const SEX = { feminino: 'feminino', masculino: 'masculino', intersexo: 'intersexo', nao_informado: 'sexo não informado' };
   const ACT = { sedentario: 'sedentário', leve: 'atividade leve', moderada: 'atividade moderada', intensa: 'atividade intensa' };
   const EVT = { start: 'Início', marcador: 'Marcação', pausa: 'Pausa', retomada: 'Retomada', fim: 'Fim', esp_mensagem: 'Mensagem do ESP32',
-    serial_desconectado: 'Cabo desconectado', serial_reconectado: 'Reconectado', recuperada: 'Recuperada' };
+    serial_desconectado: 'Cabo desconectado', serial_reconectado: 'Reconectado', recuperada: 'Recuperada', continuada: 'Coleta continuada' };
 
   function renderPills() {
     const set = (el, cls, txt) => { el.className = 'chip ' + cls; el.textContent = txt; };
@@ -706,7 +793,7 @@
     if (st.connected) analyzer.compute(); else analyzer.metrics = DSP.PpgAnalyzer.emptyMetrics();
     if (!st.connected) rate.hz = 0;
     renderAll();
-    if (tick % 5 === 0 && st.sess && st.sess.started && st.sess.state !== 'finishing') flush();
+    if (tick % 2 === 0 && st.sess && st.sess.started && st.sess.state !== 'finishing') flush();
   }, 1000);
   setInterval(() => syncPending(false), 60000);
   window.addEventListener('online', () => syncPending(false));
@@ -814,9 +901,17 @@
     loadSubjects();
   });
 
+  const LS_CTX = 'ppg-contexto';
+  function saveContext() {
+    try {
+      if (st.subject && st.sess) localStorage.setItem(LS_CTX, JSON.stringify({ subject_id: st.subject.subject_id, fields: st.sessionFields }));
+      else localStorage.removeItem(LS_CTX);
+    } catch (_) { /* ignora */ }
+  }
   function openSession(subject, fields) {
     st.subject = subject; st.sessionFields = fields;
     newSession(subject, fields);
+    saveContext();
     $('tabColeta').disabled = false; $('tabColeta').title = '';
     showView('viewColeta');
     renderAll();
@@ -835,12 +930,13 @@
   $('btnFinish').addEventListener('click', finishRecording);
   $('btnCancel').addEventListener('click', () => {
     if (st.sess && st.sess.state !== 'ready') return;
-    st.sess = null; $('tabColeta').disabled = true;
+    st.sess = null; $('tabColeta').disabled = true; saveContext();
     showView('viewCadastro'); renderAll();
   });
   $('btnAgain').addEventListener('click', () => { $('dlgResult').close(); openSession(st.subject, st.sessionFields); toast('Nova sessão pronta para o mesmo indivíduo.'); });
   $('btnNewSubject').addEventListener('click', () => {
     $('dlgResult').close();
+    st.subject = null; saveContext();
     form.reset(); $('selExisting').value = ''; form.elements.display_name.disabled = false;
     $('tabColeta').disabled = true; showView('viewCadastro');
   });
@@ -979,6 +1075,33 @@
   });
 
   // ------------------------------------------------------------ início
+  /** Depois de recarregar (Chrome descartou a aba, F5, aba fechada sem querer): volta para onde estava. */
+  async function restoreAfterReload() {
+    // 1) coleta que estava gravando: continua automaticamente (pausada)
+    let ctx = null; try { ctx = JSON.parse(localStorage.getItem(LS_CTX) || 'null'); } catch (_) { ctx = null; }
+    const pending = (await DB.listSessions()).filter((m) => m.status === 'recording');
+    const mine = ctx ? pending.find((m) => m.subject.subject_id === ctx.subject_id) : null;
+    const target = mine || (pending.length === 1 ? pending[0] : null);
+    if (target && await continueSession(target)) { showReloadNote(true, target.subject.subject_id); return; }
+    // 2) só o cadastro estava feito: reabre a coleta pronta para o mesmo indivíduo
+    if (ctx && ctx.subject_id) {
+      const sub = await DB.getSubject(ctx.subject_id);
+      if (sub) { openSession(sub, ctx.fields || {}); showReloadNote(false, sub.subject_id); }
+    }
+  }
+  function showReloadNote(wasRecording, id) {
+    const b = document.createElement('div');
+    b.className = 'banner info';
+    const why = document.wasDiscarded ? 'O Chrome recarregou esta aba para economizar memória. ' : 'A página foi recarregada. ';
+    b.innerHTML = `<span class="grow">${esc(why)}${wasRecording
+      ? `A coleta de <b>${esc(id)}</b> foi restaurada e está pausada. Confira o sinal e clique em <b>Retomar</b>.`
+      : `Voltamos para a coleta de <b>${esc(id)}</b>, sem precisar refazer o cadastro.`}
+      ${document.wasDiscarded ? ' Para evitar isso: no Chrome, Configurações → Desempenho → "Sempre manter estes sites ativos" → adicione este site.' : ''}</span>
+      <button class="btn small quiet">Fechar aviso</button>`;
+    b.querySelector('button').onclick = () => b.remove();
+    $('bannerArea').appendChild(b);
+  }
+
   async function init() {
     updatePlotLabel();
     if (!ACQ.SerialSource.supported()) {
@@ -988,13 +1111,15 @@
       $('bannerArea').appendChild(b);
       $('btnConnect').disabled = true;
     } else {
-      navigator.serial.addEventListener('connect', refreshKnownPorts);
+      navigator.serial.addEventListener('connect', () => { refreshKnownPorts(); autoReconnect('cabo'); });
       refreshKnownPorts();
     }
     try { st.dir = (await S.FolderSaver.get()) || null; } catch (_) { st.dir = null; }
     await loadSubjects();
+    await restoreAfterReload();
     await checkRecovery();
     renderAll();
+    autoReconnect('pagina');
     if (Cloud.ready()) syncPending(false);
   }
   init().catch((e) => { console.error(e); toast('Erro ao iniciar: ' + e.message, true); });

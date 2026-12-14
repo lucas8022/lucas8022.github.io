@@ -2,7 +2,7 @@
  * storage.js — Persistência LOCAL no navegador + geração de arquivos.
  *
  *  1) IndexedDB (banco interno do navegador): cadastros, sessões e amostras.
- *     Durante a coleta as amostras são gravadas em blocos a cada 5 s -> se a aba fechar / o PC desligar,
+ *     Durante a coleta as amostras são gravadas em blocos a cada 2 s (e ao sair da aba) -> se a aba fechar / o PC desligar,
  *     a coleta pode ser recuperada ao reabrir o site.
  *  2) Arquivos CSV + Excel (.xlsx) gerados ao finalizar:
  *       - PC (Chrome/Edge): se você escolher uma "pasta de salvamento", são gravados automaticamente em
@@ -106,6 +106,7 @@
         st.getAll(IDBKeyRange.bound([sessionId, 0], [sessionId, Number.MAX_SAFE_INTEGER])));
       return (chunks || []).sort((a, b) => a.n - b.n).flatMap((c) => c.rows);
     },
+    chunkCount: (sessionId) => tx('chunks', 'readonly', (st) => st.count(IDBKeyRange.bound([sessionId, 0], [sessionId, Number.MAX_SAFE_INTEGER]))),
     async deleteSession(sessionId) {
       await tx('chunks', 'readwrite', (st) => st.delete(IDBKeyRange.bound([sessionId, 0], [sessionId, Number.MAX_SAFE_INTEGER])));
       await tx('sessions', 'readwrite', (st) => st.delete(sessionId));
